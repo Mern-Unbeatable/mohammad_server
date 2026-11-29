@@ -206,6 +206,31 @@ async function resolveTarget(
     };
   }
 
+  if (targetType === ReportTargetType.SURPLUS_LISTING) {
+    const listing = await prisma.surplusListing.findUnique({
+      where: { id: targetId },
+      include: { owner: { include: { profile: true } } },
+    });
+    if (!listing) return { ...fallback, title: "Surplus listing unavailable" };
+    const priceLabel =
+      listing.pricingType === "FREE" || listing.price == null
+        ? "Free"
+        : `€${(listing.price / 100).toFixed(0)}`;
+    return {
+      ...fallback,
+      exists: true,
+      title: listing.title,
+      body: listing.description || snippet,
+      imageUrl: listing.imageUrl || null,
+      images: listing.imageUrl ? [listing.imageUrl] : [],
+      meta: [listing.kind, listing.pricingType, priceLabel, `qty ${listing.quantity}`]
+        .filter(Boolean)
+        .join(" · "),
+      href: `/admin/surplus/${listing.id}`,
+      author: authorFromUser(listing.owner),
+    };
+  }
+
   if (targetType === ReportTargetType.JOB) {
     const job = await prisma.job.findUnique({
       where: { id: targetId },
@@ -407,6 +432,19 @@ export const reportsService = {
           }),
         );
       }
+    }
+
+    if (
+      action === ModerationAction.REMOVE_CONTENT &&
+      report.targetType === ReportTargetType.SURPLUS_LISTING &&
+      report.targetId
+    ) {
+      ops.push(
+        prisma.surplusListing.updateMany({
+          where: { id: report.targetId },
+          data: { status: "REMOVED" },
+        }),
+      );
     }
 
     ops.push(

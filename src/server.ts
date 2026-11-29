@@ -5,8 +5,9 @@ import { connectDatabase, disconnectDatabase } from "@/infrastructure/prisma";
 import { verifyMailer } from "@/infrastructure/mailer";
 import { closeRealtime, initRealtime } from "@/realtime/socket";
 import { advertisementsService } from "@/modules/supplier/advertisements/advertisements.service";
+import { surplusService } from "@/modules/user/surplus";
 
-/** How often expired advertisements are swept to EXPIRED. */
+/** How often expired advertisements / surplus listings are swept to EXPIRED. */
 const AD_EXPIRY_SWEEP_MS = 60 * 60 * 1000;
 
 const bootstrap = async (): Promise<void> => {
@@ -30,12 +31,13 @@ const bootstrap = async (): Promise<void> => {
   initRealtime(server);
   void verifyMailer();
 
-  // Transition advertisements past their paid window to EXPIRED.
+  // Transition advertisements / surplus listings past their window to EXPIRED.
   void advertisementsService.expireStaleAds();
-  const adExpirySweep = setInterval(
-    () => void advertisementsService.expireStaleAds(),
-    AD_EXPIRY_SWEEP_MS,
-  );
+  void surplusService.expireStaleSurplusListings();
+  const adExpirySweep = setInterval(() => {
+    void advertisementsService.expireStaleAds();
+    void surplusService.expireStaleSurplusListings();
+  }, AD_EXPIRY_SWEEP_MS);
   adExpirySweep.unref();
 
   const shutdown = async (signal: string): Promise<void> => {
