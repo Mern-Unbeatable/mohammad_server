@@ -96,6 +96,23 @@ enum ListingStatus {
   REMOVED
 }
 
+enum SurplusListingKind {
+  OFFERING
+  LOOKING_FOR
+}
+
+enum SurplusPricingType {
+  FREE
+  PAID
+}
+
+enum SurplusListingStatus {
+  ACTIVE
+  EXPIRED
+  FULFILLED
+  REMOVED
+}
+
 enum EmploymentType {
   FULL_TIME
   PART_TIME
@@ -183,6 +200,7 @@ enum ReportTargetType {
   POST
   COMMENT
   LISTING
+  SURPLUS_LISTING
   JOB
   GENERAL_POST
   USER
@@ -232,6 +250,7 @@ enum NotificationType {
   COMMENT
   REACTION
   LISTING_ENQUIRY
+  SURPLUS_ENQUIRY
   JOB_MATCH
   JOB_APPLICATION
   AD_APPROVED
@@ -269,6 +288,8 @@ model User {
   feedCommentLikes    FeedCommentLike[]
   listings            Listing[]
   savedListings       SavedListing[]
+  surplusListings     SurplusListing[]
+  savedSurplusListings SavedSurplusListing[]
   jobs                Job[]
   jobApplications     JobApplication[]
   generalPosts        GeneralPost[]
@@ -553,6 +574,49 @@ model SavedListing {
 }
 
 // ===================================================================
+// Surplus & expiring products
+// ===================================================================
+
+model SurplusListing {
+  id          String               @id @default(uuid())
+  ownerId     String
+  owner       User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  kind        SurplusListingKind
+  title       String
+  description String?
+  quantity    Int
+  expiresAt   DateTime?
+  pricingType SurplusPricingType   @default(FREE)
+  /// Cents when PAID; null when FREE.
+  price       Int?
+  imageUrl    String?
+  status      SurplusListingStatus @default(ACTIVE)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  savedBy  SavedSurplusListing[]
+  messages Message[]             @relation("SurplusListingMessages")
+
+  @@index([status, expiresAt])
+  @@index([kind, status])
+  @@index([pricingType, status])
+  @@index([ownerId])
+  @@index([createdAt])
+}
+
+model SavedSurplusListing {
+  id        String         @id @default(uuid())
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listingId String
+  listing   SurplusListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now())
+
+  @@unique([userId, listingId])
+  @@index([userId])
+}
+
+// ===================================================================
 // Recruitment
 // ===================================================================
 
@@ -703,6 +767,9 @@ model Message {
   /// Marketplace listing the message refers to (e.g. sent via "Contact seller").
   listingId      String?
   listing        Listing?     @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  /// Surplus listing shared in chat (mutually exclusive with listingId).
+  surplusListingId String?
+  surplusListing   SurplusListing? @relation("SurplusListingMessages", fields: [surplusListingId], references: [id], onDelete: SetNull)
   /// SYSTEM rows are group activity notices (member added/removed/left, …); `senderId` is the actor.
   type           MessageType  @default(TEXT)
   /// For SYSTEM rows: { action, name?, targetIds?, targetNames? }.
@@ -713,6 +780,7 @@ model Message {
 
   @@index([conversationId, createdAt])
   @@index([listingId])
+  @@index([surplusListingId])
 }
 
 enum MessageType {

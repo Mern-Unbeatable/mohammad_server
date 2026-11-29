@@ -22,6 +22,7 @@ const TARGET_TYPES = [
   "POST",
   "COMMENT",
   "LISTING",
+  "SURPLUS_LISTING",
   "JOB",
   "GENERAL_POST",
   "USER",

@@ -72,6 +72,7 @@ export const messagesController = {
       req.body.participantId,
       req.body.message,
       req.body.listingId,
+      req.body.surplusListingId,
     );
     sendSuccess(res, { statusCode: StatusCodes.CREATED, data });
   }),

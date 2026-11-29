@@ -99,6 +99,7 @@ export const previewOf = (
         body: string;
         attachments: Prisma.JsonValue;
         listingId?: string | null;
+        surplusListingId?: string | null;
         type?: string;
       }
     | undefined,
@@ -107,7 +108,11 @@ export const previewOf = (
   if (message.type === "CALL") return "Voice call";
   if (message.body) return message.body;
   const count = parseAttachments(message.attachments).length;
-  if (count === 0) return message.listingId ? "Shared a listing" : null;
+  if (count === 0) {
+    return message.listingId || message.surplusListingId
+      ? "Shared a listing"
+      : null;
+  }
   return count === 1 ? "Sent an attachment" : `Sent ${count} attachments`;
 };
 
@@ -173,6 +178,18 @@ export const messageInclude = {
   listing: {
     select: { id: true, title: true, price: true, images: true, status: true, sellerId: true },
   },
+  surplusListing: {
+    select: {
+      id: true,
+      title: true,
+      price: true,
+      pricingType: true,
+      imageUrl: true,
+      status: true,
+      ownerId: true,
+      kind: true,
+    },
+  },
 } satisfies Prisma.MessageInclude;
 
 type MessageWithRelations = Prisma.MessageGetPayload<{ include: typeof messageInclude }>;
@@ -187,6 +204,27 @@ export const serializeMessageListing = (listing: MessageWithRelations["listing"]
         image: listing.images[0] ?? null,
         status: listing.status,
         sellerId: listing.sellerId,
+        source: "marketplace" as const,
+      }
+    : null;
+
+export const serializeMessageSurplusListing = (
+  listing: MessageWithRelations["surplusListing"],
+) =>
+  listing
+    ? {
+        id: listing.id,
+        title: listing.title,
+        price:
+          listing.pricingType === "FREE" || listing.price == null
+            ? null
+            : listing.price / 100,
+        pricingType: listing.pricingType,
+        image: listing.imageUrl ?? null,
+        status: listing.status,
+        sellerId: listing.ownerId,
+        kind: listing.kind,
+        source: "surplus" as const,
       }
     : null;
 
@@ -237,6 +275,7 @@ export const serializeMessage = (message: MessageWithRelations, userId: string) 
   body: message.body,
   attachments: presentAttachments(message.conversationId, message.attachments),
   listing: serializeMessageListing(message.listing),
+  surplusListing: serializeMessageSurplusListing(message.surplusListing),
   from: message.senderId === userId ? ("me" as const) : ("them" as const),
   senderId: message.senderId,
   sender: displayNameOf(message.sender),

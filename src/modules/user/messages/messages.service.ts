@@ -4,6 +4,7 @@ import {
   MessageType,
   Prisma,
   Role,
+  SurplusListingStatus,
   UserStatus,
 } from "@prisma/client";
 import { prisma } from "@/infrastructure/prisma";
@@ -174,6 +175,23 @@ const assertShareableListing = async (listingId: string, userId: string) => {
   if (!listing) throw new NotFoundError("Listing not found");
   if (listing.status !== ListingStatus.ACTIVE && listing.sellerId !== userId) {
     throw new BadRequestError("This listing is no longer available");
+  }
+};
+
+const assertShareableSurplusListing = async (
+  surplusListingId: string,
+  userId: string,
+) => {
+  const listing = await prisma.surplusListing.findUnique({
+    where: { id: surplusListingId },
+    select: { status: true, ownerId: true },
+  });
+  if (!listing) throw new NotFoundError("Surplus listing not found");
+  const shareable =
+    listing.status === SurplusListingStatus.ACTIVE ||
+    listing.ownerId === userId;
+  if (!shareable) {
+    throw new BadRequestError("This surplus listing is no longer available");
   }
 };
 
@@ -375,12 +393,21 @@ export const messagesService = {
     participantId: string,
     message: string,
     listingId?: string,
+    surplusListingId?: string,
   ) {
     if (userId === participantId)
       throw new BadRequestError("You cannot message yourself");
     await assertActiveUsers([participantId]);
     // Before creating the conversation, so a bad listing leaves no empty thread.
+    if (listingId && surplusListingId) {
+      throw new BadRequestError(
+        "A message cannot reference both an equipment and a surplus listing",
+      );
+    }
     if (listingId) await assertShareableListing(listingId, userId);
+    if (surplusListingId) {
+      await assertShareableSurplusListing(surplusListingId, userId);
+    }
 
     const directKey = buildDirectKey(userId, participantId);
     let conversation = await prisma.conversation.findUnique({
@@ -418,6 +445,7 @@ export const messagesService = {
       body: message,
       attachments: [],
       listingId,
+      surplusListingId,
     });
     return this.getConversation(userId, conversation.id);
   },
@@ -466,6 +494,9 @@ export const messagesService = {
   ) {
     await assertMembership(conversationId, userId);
     if (content.listingId) await assertShareableListing(content.listingId, userId);
+    if (content.surplusListingId) {
+      await assertShareableSurplusListing(content.surplusListingId, userId);
+    }
     const attachments = await resolveOutgoingAttachments(userId, content.attachments);
 
     const [message] = await prisma.$transaction([
@@ -476,6 +507,7 @@ export const messagesService = {
           body: content.body,
           attachments: attachments as unknown as Prisma.InputJsonValue,
           listingId: content.listingId ?? null,
+          surplusListingId: content.surplusListingId ?? null,
         },
         include: messageInclude,
       }),
@@ -591,7 +623,12 @@ export const messagesService = {
     if (message.senderId !== userId) {
       throw new ForbiddenError("You can only edit your own messages");
     }
-    if (!body && parseAttachments(message.attachments).length === 0 && !message.listingId) {
+    if (
+      !body &&
+      parseAttachments(message.attachments).length === 0 &&
+      !message.listingId &&
+      !message.surplusListingId
+    ) {
       throw new BadRequestError("A message needs text, an attachment or a listing");
     }
     if (body === message.body) return serializeMessage(message, userId);

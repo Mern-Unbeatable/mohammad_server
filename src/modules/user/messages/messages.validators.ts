@@ -41,33 +41,66 @@ export const attachmentSchema = z.union([
   }),
 ]);
 
-/** Marketplace listing the message is about. */
+/** Marketplace / surplus listing the message is about (mutually exclusive). */
 const listingIdSchema = z.string().uuid().optional();
+const surplusListingIdSchema = z.string().uuid().optional();
+
+const exclusiveListingRefine = (
+  value: { listingId?: string; surplusListingId?: string },
+  ctx: z.RefinementCtx,
+) => {
+  if (value.listingId && value.surplusListingId) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "A message cannot reference both an equipment and a surplus listing",
+      path: ["surplusListingId"],
+    });
+  }
+};
 
 const messageContentSchema = z
   .object({
     body: z.string().trim().max(5000).default(""),
     attachments: z.array(attachmentSchema).max(10).default([]),
     listingId: listingIdSchema,
+    surplusListingId: surplusListingIdSchema,
   })
-  .refine(
-    (value) =>
-      value.body.length > 0 || value.attachments.length > 0 || Boolean(value.listingId),
-    {
-      message: "A message needs text, an attachment or a listing",
-      path: ["body"],
-    },
-  );
+  .superRefine((value, ctx) => {
+    exclusiveListingRefine(value, ctx);
+    if (
+      value.body.length === 0 &&
+      value.attachments.length === 0 &&
+      !value.listingId &&
+      !value.surplusListingId
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "A message needs text, an attachment or a listing",
+        path: ["body"],
+      });
+    }
+  });
 
 export const startDirectSchema = z
   .object({
     participantId: z.string().uuid(),
     message: z.string().trim().max(5000).default(""),
     listingId: listingIdSchema,
+    surplusListingId: surplusListingIdSchema,
   })
-  .refine((value) => value.message.length > 0 || Boolean(value.listingId), {
-    message: "Message is required",
-    path: ["message"],
+  .superRefine((value, ctx) => {
+    exclusiveListingRefine(value, ctx);
+    if (
+      value.message.length === 0 &&
+      !value.listingId &&
+      !value.surplusListingId
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Message is required",
+        path: ["message"],
+      });
+    }
   });
 
 export const createGroupSchema = z.object({
