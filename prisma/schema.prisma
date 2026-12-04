@@ -578,25 +578,29 @@ model SavedListing {
 // ===================================================================
 
 model SurplusListing {
-  id          String               @id @default(uuid())
-  ownerId     String
-  owner       User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  kind        SurplusListingKind
-  title       String
-  description String?
-  quantity    Int
-  expiresAt   DateTime?
-  pricingType SurplusPricingType   @default(FREE)
+  id                String               @id @default(uuid())
+  ownerId           String
+  owner             User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  /// Lab/supplier product reference; unique per owner (nulls allowed for legacy rows).
+  supplierReference String?
+  kind              SurplusListingKind
+  title             String
+  description       String?
+  quantity          Int
+  expiresAt         DateTime?
+  pricingType       SurplusPricingType   @default(FREE)
   /// Cents when PAID; null when FREE.
-  price       Int?
-  imageUrl    String?
-  status      SurplusListingStatus @default(ACTIVE)
-  createdAt   DateTime             @default(now())
-  updatedAt   DateTime             @updatedAt
+  price             Int?
+  /// Legacy; surplus UI no longer accepts or displays images.
+  imageUrl          String?
+  status            SurplusListingStatus @default(ACTIVE)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
 
   savedBy  SavedSurplusListing[]
   messages Message[]             @relation("SurplusListingMessages")
 
+  @@unique([ownerId, supplierReference])
   @@index([status, expiresAt])
   @@index([kind, status])
   @@index([pricingType, status])
