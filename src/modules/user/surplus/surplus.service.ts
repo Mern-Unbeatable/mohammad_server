@@ -9,6 +9,7 @@ import { prisma } from "@/infrastructure/prisma";
 import { logger } from "@/config/logger";
 import {
   BadRequestError,
+  ConflictError,
   ForbiddenError,
   NotFoundError,
 } from "@/shared/errors/AppError";
@@ -29,6 +30,11 @@ import type {
   SurplusListQuery,
   UpdateSurplusInput,
 } from "./surplus.validators";
+import {
+  buildSurplusImportTemplateCsv,
+  importSurplusRows,
+  parseSurplusImportBuffer,
+} from "./surplus.import";
 
 const listingInclude = {
   owner: { include: { profile: true } },
@@ -82,6 +88,7 @@ const serializeListing = (
   const daysUntilExpiry = daysUntilBrusselsExpiry(listing.expiresAt);
   return {
     id: listing.id,
+    supplierReference: listing.supplierReference,
     kind: listing.kind,
     title: listing.title,
     description: listing.description,
@@ -92,8 +99,6 @@ const serializeListing = (
     isExpiringSoon: isExpiringSoon(daysUntilExpiry),
     pricingType: listing.pricingType,
     price: listing.price != null ? listing.price / 100 : null,
-    imageUrl: listing.imageUrl,
-    image: listing.imageUrl,
     status: listing.status,
     listedAt: listing.createdAt,
     createdAt: listing.createdAt,
@@ -142,6 +147,27 @@ const assertCanWrite = (ownerId: string, userId: string, role: string) => {
   }
 };
 
+const assertUniqueSupplierReference = async (
+  ownerId: string,
+  supplierReference: string,
+  excludeId?: string,
+) => {
+  const existing = await prisma.surplusListing.findFirst({
+    where: {
+      ownerId,
+      supplierReference,
+      ...(excludeId ? { id: { not: excludeId } } : {}),
+    },
+    select: { id: true },
+  });
+  if (existing) {
+    throw new ConflictError(
+      "A surplus listing with this supplier reference already exists",
+      { supplierReference },
+    );
+  }
+};
+
 export const surplusService = {
   expireStaleSurplusListings,
 
@@ -155,7 +181,12 @@ export const surplusService = {
 
     if (mine) {
       where.ownerId = userId;
-      if (query.status) where.status = query.status;
+      if (query.status) {
+        where.status = query.status;
+      } else {
+        // Main "My listings" hides soft-deleted rows; open trash with status=REMOVED.
+        where.status = { not: SurplusListingStatus.REMOVED };
+      }
     } else if (isAdmin) {
       if (query.status) where.status = query.status;
     } else {
@@ -229,12 +260,15 @@ export const surplusService = {
   },
 
   async create(ownerId: string, input: CreateSurplusInput) {
+    const supplierReference = input.supplierReference.trim();
+    await assertUniqueSupplierReference(ownerId, supplierReference);
     const pricing = normalizePricing(input.pricingType, input.price ?? null);
     const expiresAt = normalizeExpiresAt(input.kind, input.expiresAt ?? null);
 
     const listing = await prisma.surplusListing.create({
       data: {
         ownerId,
+        supplierReference,
         kind: input.kind,
         title: input.title,
         description: input.description?.trim() || null,
@@ -242,7 +276,6 @@ export const surplusService = {
         expiresAt,
         pricingType: pricing.pricingType,
         price: pricing.price,
-        imageUrl: input.imageUrl ?? null,
       },
       include: listingInclude,
     });
@@ -270,7 +303,22 @@ export const surplusService = {
         patchKeys.length === 1 &&
         patchKeys[0] === "status" &&
         input.status === SurplusListingStatus.REMOVED;
-      if (!softRemoveOnly) {
+      const restoreOnly =
+        existing.status === SurplusListingStatus.REMOVED &&
+        patchKeys.length === 1 &&
+        patchKeys[0] === "status" &&
+        input.status === SurplusListingStatus.ACTIVE;
+      if (restoreOnly) {
+        if (
+          existing.kind === SurplusListingKind.OFFERING &&
+          existing.expiresAt &&
+          isPastBrusselsExpiry(existing.expiresAt)
+        ) {
+          throw new BadRequestError(
+            "Cannot restore: expiry date is in the past. Create a new listing instead.",
+          );
+        }
+      } else if (!softRemoveOnly) {
         throw new BadRequestError("This listing can no longer be edited");
       }
     }
@@ -302,7 +350,14 @@ export const surplusService = {
       throw new ForbiddenError("Only the owner can mark a listing as fulfilled");
     }
 
+    let supplierReference = existing.supplierReference;
+    if (input.supplierReference !== undefined) {
+      supplierReference = input.supplierReference.trim();
+      await assertUniqueSupplierReference(existing.ownerId, supplierReference, id);
+    }
+
     const data: Prisma.SurplusListingUpdateInput = {
+      ...(input.supplierReference !== undefined ? { supplierReference } : {}),
       ...(input.kind !== undefined ? { kind } : {}),
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.description !== undefined
@@ -315,7 +370,6 @@ export const surplusService = {
       ...(input.pricingType !== undefined || input.price !== undefined
         ? { pricingType, price }
         : {}),
-      ...(input.imageUrl !== undefined ? { imageUrl: input.imageUrl } : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
     };
 
@@ -338,6 +392,20 @@ export const surplusService = {
     return { message: "Listing removed" };
   },
 
+  /** Hard-delete only soft-deleted (REMOVED) rows. Saves cascade; enquiry messages unlink. */
+  async purge(userId: string, role: string, id: string) {
+    const listing = await prisma.surplusListing.findUnique({ where: { id } });
+    if (!listing) throw new NotFoundError("Surplus listing not found");
+    assertCanWrite(listing.ownerId, userId, role);
+    if (listing.status !== SurplusListingStatus.REMOVED) {
+      throw new BadRequestError(
+        "Only trashed listings can be permanently deleted",
+      );
+    }
+    await prisma.surplusListing.delete({ where: { id } });
+    return { message: "Listing permanently deleted" };
+  },
+
   async toggleSave(userId: string, listingId: string) {
     const listing = await prisma.surplusListing.findUnique({
       where: { id: listingId },
@@ -353,6 +421,24 @@ export const surplusService = {
     }
     await prisma.savedSurplusListing.create({ data: { userId, listingId } });
     return { saved: true };
+  },
+
+  async importFromFile(
+    ownerId: string,
+    file: { buffer: Buffer; originalname: string } | undefined,
+  ) {
+    if (!file?.buffer?.length) {
+      throw new BadRequestError("Import file is required");
+    }
+    const rows = parseSurplusImportBuffer(file.buffer, file.originalname);
+    if (rows.length === 0) {
+      throw new BadRequestError("Import file has no data rows");
+    }
+    return importSurplusRows(ownerId, rows);
+  },
+
+  importTemplateCsv() {
+    return buildSurplusImportTemplateCsv();
   },
 
   async enquire(userId: string, listingId: string, message: string) {

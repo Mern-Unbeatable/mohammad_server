@@ -43,6 +43,15 @@ export const surplusController = {
     sendSuccess(res, { data });
   }),
 
+  purge: asyncHandler(async (req: Request, res: Response) => {
+    const data = await surplusService.purge(
+      req.user!.id,
+      req.user!.role,
+      req.params.id,
+    );
+    sendSuccess(res, { data });
+  }),
+
   toggleSave: asyncHandler(async (req: Request, res: Response) => {
     const data = await surplusService.toggleSave(req.user!.id, req.params.id);
     sendSuccess(res, { data });
@@ -59,5 +68,20 @@ export const surplusController = {
       data,
       message: "Enquiry sent",
     });
+  }),
+
+  importListings: asyncHandler(async (req: Request, res: Response) => {
+    const data = await surplusService.importFromFile(req.user!.id, req.file);
+    sendSuccess(res, { data, message: "Import completed" });
+  }),
+
+  importTemplate: asyncHandler(async (_req: Request, res: Response) => {
+    const csv = surplusService.importTemplateCsv();
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      'attachment; filename="surplus-import-template.csv"',
+    );
+    res.status(StatusCodes.OK).send(csv);
   }),
 };

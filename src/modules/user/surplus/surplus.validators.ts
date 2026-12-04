@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { paginationQuerySchema } from "@/shared/http/pagination";
-import { isOwnUploadUrl } from "@/shared/chat/helpers";
 
 const KINDS = ["OFFERING", "LOOKING_FOR"] as const;
 const PRICING = ["FREE", "PAID"] as const;
 const STATUSES = ["ACTIVE", "EXPIRED", "FULFILLED", "REMOVED"] as const;
-const OWNER_STATUSES = ["FULFILLED", "REMOVED"] as const;
+/** Owner may fulfill, soft-remove, or restore from trash (ACTIVE). */
+const OWNER_STATUSES = ["ACTIVE", "FULFILLED", "REMOVED"] as const;
 
 const expiresAtSchema = z
   .union([
@@ -16,15 +16,14 @@ const expiresAtSchema = z
   .optional()
   .nullable();
 
-const imageUrlSchema = z
+const supplierReferenceSchema = z
   .string()
-  .url()
-  .max(2000)
-  .refine(isOwnUploadUrl, "Images must be uploaded through /uploads")
-  .optional()
-  .nullable();
+  .trim()
+  .min(1, "Supplier reference is required")
+  .max(100);
 
 const listingBodyBase = z.object({
+  supplierReference: supplierReferenceSchema,
   kind: z.enum(KINDS),
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(5000).optional().nullable(),
@@ -33,7 +32,6 @@ const listingBodyBase = z.object({
   pricingType: z.enum(PRICING),
   /** Euros from the client; converted to cents in the service. */
   price: z.coerce.number().positive().max(1_000_000).optional().nullable(),
-  imageUrl: imageUrlSchema,
 });
 
 const refinePricingAndExpiry = (
