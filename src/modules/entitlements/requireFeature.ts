@@ -13,7 +13,7 @@ const DENIAL_MESSAGES: Record<DenialCode, string> = {
 /** One subject per request, shared by every gate the request passes. */
 const subjects = new WeakMap<Request, Promise<EntitlementSubject>>();
 
-const subjectFor = (req: Request) => {
+export const subjectFor = (req: Request) => {
   let subject = subjects.get(req);
   if (!subject) {
     subject = loadSubject(req.user!);

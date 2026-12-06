@@ -20,13 +20,15 @@ import {
   BILLING_SETTING_KEYS,
   getPlanAvailability,
   getPolicyConfig,
+  getUsageConfig,
   invalidateBillingSettings,
   saveBillingSetting,
 } from "@/modules/entitlements/entitlementSettings";
-import { findPlan, SUBSCRIPTION_PLANS } from "@/modules/user/subscriptions/planCatalogue";
+import { USAGE_METRIC_CATALOG, type UsageMetricKey } from "@/modules/entitlements/usageCatalog";
+import { findPlan, SUBSCRIPTION_PLANS, type PlanTier } from "@/modules/user/subscriptions/planCatalogue";
 import { planPriceId } from "@/modules/user/subscriptions/stripeClient";
 import { subscriptionsService } from "@/modules/user/subscriptions/subscriptions.service";
-import type { UpdatePolicyInput } from "./subscriptions.validators";
+import type { UpdatePolicyInput, UpdateUsageLimitsInput } from "./subscriptions.validators";
 
 const DAY_MS = 86_400_000;
 const ISSUE_LIMIT = 100;
@@ -168,6 +170,48 @@ export const adminSubscriptionsService = {
     });
     invalidateBillingSettings();
     return { ...(await this.getPolicy()), grandfathered };
+  },
+
+  async getUsageLimits() {
+    invalidateBillingSettings();
+    const config = await getUsageConfig();
+    return {
+      ...config,
+      period: "month" as const,
+      tiers: ["BASIC", "STANDARD", "PREMIUM"] as const,
+      metrics: USAGE_METRIC_CATALOG,
+    };
+  },
+
+  /**
+   * Update the monthly usage caps. Nothing is enforced until `enforced` is
+   * true, so limits can be prepared and reviewed first. Merges per tier and
+   * metric; `null` removes a cap.
+   */
+  async updateUsageLimits(input: UpdateUsageLimitsInput, actorId: string) {
+    invalidateBillingSettings();
+    const before = await getUsageConfig();
+    const limits = structuredClone(before.limits);
+    for (const [tier, metrics] of Object.entries(input.limits ?? {})) {
+      const caps = (limits[tier as PlanTier] ??= {});
+      for (const [metric, value] of Object.entries(metrics ?? {})) {
+        if (value === null) delete caps[metric as UsageMetricKey];
+        else caps[metric as UsageMetricKey] = value;
+      }
+      if (!Object.keys(caps).length) delete limits[tier as PlanTier];
+    }
+    const next = { enforced: input.enforced ?? before.enforced, limits };
+
+    await prisma.$transaction(async (tx) => {
+      await saveBillingSetting(tx, BILLING_SETTING_KEYS.usageLimits, next);
+      await writeBillingAudit(tx, {
+        action: BILLING_AUDIT_ACTIONS.POLICY_CHANGED,
+        actorId,
+        details: { usageLimits: { before, after: next } },
+      });
+    });
+    invalidateBillingSettings();
+    return this.getUsageLimits();
   },
 
   /** Everything support needs about one account's billing, without calling Stripe. */

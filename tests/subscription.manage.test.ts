@@ -73,7 +73,12 @@ describe("changePlan()", () => {
       payment_behavior: "pending_if_incomplete",
     });
     expect(options?.idempotencyKey).toMatch(/^plan_change_sub_1_price_m_price_prem_\d+$/);
-    expect(result.change).toEqual({ status: "applied", proration: "invoiced_now" });
+    expect(result.change).toEqual({
+      status: "applied",
+      kind: "upgrade",
+      proration: "invoiced_now",
+      invoice: { amountDue: 29.99, currency: "EUR", creditBalance: 0 },
+    });
     expect(billing.subscription).toMatchObject({
       planCode: "MEMBER_PREMIUM_MONTHLY",
       amount: 3999,
@@ -84,15 +89,113 @@ describe("changePlan()", () => {
     expect(billing.audit.map((entry) => entry.action)).toContain("PLAN_CHANGE_REQUESTED");
   });
 
-  it("downgrades with a credit on the next invoice", async () => {
+  it("downgrades within the same interval with a credit on the next invoice", async () => {
     billing.subscription = paidRow({ planCode: "MEMBER_PREMIUM_MONTHLY", stripePriceId: "price_prem" });
     putStripeSubscription(stripeSubscription({ price: "price_prem" }));
 
-    const result = await subscriptionsService.changePlan("u1", "MEMBER_YEARLY");
+    const result = await subscriptionsService.changePlan("u1", "MEMBER_STANDARD_MONTHLY");
 
     expect(updateParams(0)[1].proration_behavior).toBe("create_prorations");
-    expect(result.change).toEqual({ status: "applied", proration: "credited_next_invoice" });
-    expect(billing.subscription!.planCode).toBe("MEMBER_YEARLY");
+    expect(result.change).toEqual({
+      status: "applied",
+      kind: "downgrade",
+      proration: "credited_next_invoice",
+      invoice: null,
+    });
+    expect(billing.subscription!.planCode).toBe("MEMBER_STANDARD_MONTHLY");
+  });
+
+  describe("switching billing interval (monthly ↔ yearly)", () => {
+    // Both plans cost the same per year, so price alone cannot say which way the switch goes.
+    it("monthly → yearly is billed now and resets the billing date, not credited later", async () => {
+      putStripeSubscription(stripeSubscription());
+
+      const result = await subscriptionsService.changePlan("u1", "MEMBER_YEARLY");
+
+      expect(updateParams(0)[1]).toMatchObject({
+        items: [{ id: "si_1", price: "price_y" }],
+        proration_behavior: "always_invoice",
+        payment_behavior: "pending_if_incomplete",
+      });
+      expect(result.change).toEqual({
+        status: "applied",
+        kind: "interval_change",
+        proration: "interval_change",
+        invoice: { amountDue: 229.88, currency: "EUR", creditBalance: 0 },
+      });
+      expect(billing.subscription).toMatchObject({ planCode: "MEMBER_YEARLY", amount: 23988 });
+      expect(billing.audit.at(-1)).toMatchObject({
+        action: "PLAN_CHANGE_REQUESTED",
+        details: { from: "MEMBER_MONTHLY", to: "MEMBER_YEARLY", kind: "interval_change", pending: false },
+      });
+    });
+
+    it("yearly → monthly is billed now; unused yearly time beyond the charge stays as credit", async () => {
+      billing.subscription = paidRow({
+        plan: "YEARLY",
+        planCode: "MEMBER_YEARLY",
+        stripePriceId: "price_y",
+        amount: 23988,
+        billingCycle: "Yearly",
+      });
+      putStripeSubscription(stripeSubscription({ price: "price_y" }));
+
+      const result = await subscriptionsService.changePlan("u1", "MEMBER_MONTHLY");
+
+      expect(updateParams(0)[1].proration_behavior).toBe("always_invoice");
+      expect(result.change).toEqual({
+        status: "applied",
+        kind: "interval_change",
+        proration: "interval_change",
+        invoice: { amountDue: 0, currency: "EUR", creditBalance: 99.95 },
+      });
+      expect(billing.subscription!.planCode).toBe("MEMBER_MONTHLY");
+    });
+
+    it("Premium monthly → yearly is also an interval change, not a downgrade", async () => {
+      billing.subscription = paidRow({ planCode: "MEMBER_PREMIUM_MONTHLY", stripePriceId: "price_prem" });
+      putStripeSubscription(stripeSubscription({ price: "price_prem" }));
+
+      const result = await subscriptionsService.changePlan("u1", "MEMBER_YEARLY");
+
+      expect(updateParams(0)[1].proration_behavior).toBe("always_invoice");
+      expect(result.change).toMatchObject({ kind: "interval_change", proration: "interval_change" });
+    });
+
+    it("reports what Stripe did: no new invoice means no claim that anything was charged", async () => {
+      const sub = putStripeSubscription(stripeSubscription());
+      stripeMock.subscriptions.update.mockImplementationOnce(async (_id: string, params: { items: { price: string }[] }) => {
+        sub.items.data[0].price = { id: params.items[0].price, unit_amount: 23988 } as never;
+        return structuredClone(sub);
+      });
+
+      const result = await subscriptionsService.changePlan("u1", "MEMBER_YEARLY");
+
+      expect(result.change).toEqual({
+        status: "applied",
+        kind: "interval_change",
+        proration: null,
+        invoice: null,
+      });
+    });
+
+    it("waits for payment before the interval switch applies", async () => {
+      const sub = putStripeSubscription(stripeSubscription());
+      stripeMock.subscriptions.update.mockImplementationOnce(async () => ({
+        ...structuredClone(sub),
+        pending_update: { expires_at: nowSeconds() + 3600 },
+        latest_invoice: { id: "in_pending", hosted_invoice_url: "https://invoice.stripe.test/in_pending" },
+      }));
+
+      const result = await subscriptionsService.changePlan("u1", "MEMBER_YEARLY");
+
+      expect(result.change).toEqual({
+        status: "payment_required",
+        kind: "interval_change",
+        invoiceUrl: "https://invoice.stripe.test/in_pending",
+      });
+      expect(billing.subscription!.planCode).toBe("MEMBER_MONTHLY");
+    });
   });
 
   it("keeps the current plan when the upgrade payment needs action", async () => {
@@ -107,6 +210,7 @@ describe("changePlan()", () => {
 
     expect(result.change).toEqual({
       status: "payment_required",
+      kind: "upgrade",
       invoiceUrl: "https://invoice.stripe.test/in_1",
     });
     expect(billing.subscription!.planCode).toBe("MEMBER_MONTHLY");

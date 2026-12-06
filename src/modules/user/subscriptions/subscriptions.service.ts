@@ -23,6 +23,7 @@ import {
 } from "@/modules/payments/billingAudit";
 import { getPlanAvailability } from "@/modules/entitlements/entitlementSettings";
 import { describeEntitlements } from "@/modules/entitlements/entitlementService";
+import { describeUsage } from "@/modules/entitlements/usageService";
 import {
   checkoutTaxOptions,
   getPlanPriceId,
@@ -36,7 +37,12 @@ import {
   type DerivedSubscriptionState,
 } from "./subscriptionLifecycle";
 import {
-  annualisedPrice,
+  classifyPlanChange,
+  describePlanChangeBilling,
+  invoiceIdOf,
+  prorationBehaviorFor,
+} from "./planChangeBilling";
+import {
   findPlan,
   LEGACY_PLAN_CODES,
   MEMBERSHIP_FEATURES,
@@ -400,8 +406,10 @@ export const subscriptionsService = {
     return serializeSubscription(subscription);
   },
 
-  getEntitlements(user: { id: string; role: Role }) {
-    return describeEntitlements(user);
+  /** Feature access plus the member's monthly allowances (`usage.enforced` is false until limits are switched on). */
+  async getEntitlements(user: { id: string; role: Role }) {
+    const [entitlements, usage] = await Promise.all([describeEntitlements(user), describeUsage(user)]);
+    return { ...entitlements, usage };
   },
 
   /**
@@ -546,9 +554,11 @@ export const subscriptionsService = {
 
   /**
    * Switch the live Stripe subscription to another plan in place — never a
-   * second subscription. Upgrades are invoiced immediately; downgrades credit
-   * the unused time to the next invoice. With `pending_if_incomplete`, a
-   * failed upgrade payment leaves the current plan untouched.
+   * second subscription. Upgrades and monthly ↔ yearly switches are invoiced
+   * immediately (an interval switch also resets the billing date); same-interval
+   * downgrades credit the unused time to the next invoice. With
+   * `pending_if_incomplete`, a failed payment leaves the current plan untouched.
+   * See `planChangeBilling.ts`.
    */
   async changePlan(userId: string, planCode: string) {
     requireStripeKey();
@@ -590,14 +600,15 @@ export const subscriptionsService = {
 
     const item = stripeSub.items.data[0];
     const targetPrice = getPlanPriceId(plan);
-    const upgrade = !currentPlan || annualisedPrice(plan) > annualisedPrice(currentPlan);
+    const kind = classifyPlanChange(currentPlan, plan);
+    const previousInvoiceId = invoiceIdOf(stripeSub.latest_invoice);
     const window = Math.floor(Date.now() / PLAN_CHANGE_IDEMPOTENCY_MS);
 
     let updated = await stripe.subscriptions.update(
       stripeSub.id,
       {
         items: [{ id: item.id, price: targetPrice }],
-        proration_behavior: upgrade ? "always_invoice" : "create_prorations",
+        proration_behavior: prorationBehaviorFor(kind),
         payment_behavior: "pending_if_incomplete",
         expand: ["latest_invoice"],
       },
@@ -616,22 +627,32 @@ export const subscriptionsService = {
       action: BILLING_AUDIT_ACTIONS.PLAN_CHANGE_REQUESTED,
       actorId: userId,
       userId,
-      details: { from: currentPlan?.code ?? null, to: plan.code, upgrade, pending },
+      details: { from: currentPlan?.code ?? null, to: plan.code, kind, pending },
     });
 
     const invoice = updated.latest_invoice;
+    const subscription = serializeSubscription(local ?? (await loadSubscription(userId)));
+    if (pending) {
+      return {
+        subscription,
+        change: {
+          status: "payment_required" as const,
+          kind,
+          invoiceUrl:
+            invoice && typeof invoice === "object" ? invoice.hosted_invoice_url ?? null : null,
+        },
+      };
+    }
+    // Reported from what Stripe actually did, not from what was requested.
+    const billed = describePlanChangeBilling(kind, previousInvoiceId, updated);
     return {
-      subscription: serializeSubscription(local ?? (await loadSubscription(userId))),
-      change: pending
-        ? {
-            status: "payment_required" as const,
-            invoiceUrl:
-              invoice && typeof invoice === "object" ? invoice.hosted_invoice_url ?? null : null,
-          }
-        : {
-            status: "applied" as const,
-            proration: upgrade ? ("invoiced_now" as const) : ("credited_next_invoice" as const),
-          },
+      subscription,
+      change: {
+        status: "applied" as const,
+        kind,
+        proration: billed.proration,
+        invoice: billed.invoice,
+      },
     };
   },
 

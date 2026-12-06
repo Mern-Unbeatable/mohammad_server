@@ -4,11 +4,13 @@ import { logger } from "@/config/logger";
 import { SUBSCRIPTION_PLANS } from "@/modules/user/subscriptions/planCatalogue";
 import { isFeatureKey } from "./featureCatalog";
 import { DEFAULT_POLICY_CONFIG, type EntitlementPolicyConfig } from "./entitlementPolicy";
+import { normalizeUsageConfig } from "./usagePolicy";
 
 /** AppSetting keys owned by the billing module; only writable through /admin/subscriptions. */
 export const BILLING_SETTING_KEYS = {
   entitlementPolicy: "subscription_entitlement_policy",
   planAvailability: "subscription_plan_availability",
+  usageLimits: "subscription_usage_limits",
 } as const;
 
 export const isBillingSettingKey = (key: string) =>
@@ -59,6 +61,9 @@ async function readCached<T>(key: string, normalize: (raw: unknown) => T): Promi
 
 export const getPolicyConfig = () =>
   readCached(BILLING_SETTING_KEYS.entitlementPolicy, normalizePolicyConfig);
+
+export const getUsageConfig = () =>
+  readCached(BILLING_SETTING_KEYS.usageLimits, normalizeUsageConfig);
 
 export const getPlanAvailability = () =>
   readCached(BILLING_SETTING_KEYS.planAvailability, normalizePlanAvailability);

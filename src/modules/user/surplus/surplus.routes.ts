@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "@/middleware/authenticate";
 import { requireActiveUser } from "@/middleware/requireActiveUser";
-import { FEATURES, requireFeature } from "@/modules/entitlements";
+import { FEATURES, USAGE_METRICS, requireFeature, requireUsage } from "@/modules/entitlements";
 import { validate } from "@/middleware/validate";
 import { surplusController } from "./surplus.controller";
 import { surplusImportUpload } from "./surplus.importUpload";
@@ -47,6 +47,7 @@ router.get(
 router.post(
   "/",
   publish,
+  requireUsage(USAGE_METRICS.SURPLUS_LISTINGS),
   validate({ body: createSurplusSchema }),
   surplusController.create,
 );

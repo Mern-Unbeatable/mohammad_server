@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authenticate, optionalAuthenticate } from "@/middleware/authenticate";
-import { FEATURES, requireFeature } from "@/modules/entitlements";
+import { FEATURES, USAGE_METRICS, requireFeature, requireUsage } from "@/modules/entitlements";
 import { validate } from "@/middleware/validate";
 import { generalController } from "./general.controller";
 import {
@@ -38,6 +38,7 @@ router.post(
   "/",
   authenticate,
   publish,
+  requireUsage(USAGE_METRICS.GENERAL_POSTS),
   validate({ body: createGeneralPostSchema }),
   generalController.create,
 );

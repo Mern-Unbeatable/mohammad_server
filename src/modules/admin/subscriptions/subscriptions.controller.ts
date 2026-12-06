@@ -26,6 +26,15 @@ export const adminSubscriptionsController = {
     sendSuccess(res, { data, message: "Entitlement policy updated" });
   }),
 
+  getUsageLimits: asyncHandler(async (_req: Request, res: Response) => {
+    sendSuccess(res, { data: await adminSubscriptionsService.getUsageLimits() });
+  }),
+
+  updateUsageLimits: asyncHandler(async (req: Request, res: Response) => {
+    const data = await adminSubscriptionsService.updateUsageLimits(req.body, req.user!.id);
+    sendSuccess(res, { data, message: "Usage limits updated" });
+  }),
+
   getUserBilling: asyncHandler(async (req: Request, res: Response) => {
     sendSuccess(res, { data: await adminSubscriptionsService.getUserBilling(req.params.userId) });
   }),

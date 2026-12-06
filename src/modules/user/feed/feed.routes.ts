@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authenticate } from "@/middleware/authenticate";
-import { FEATURES, requireFeature } from "@/modules/entitlements";
+import { FEATURES, USAGE_METRICS, requireFeature, requireUsage } from "@/modules/entitlements";
 import { validate } from "@/middleware/validate";
 import { feedController } from "./feed.controller";
 import {
@@ -26,7 +26,13 @@ router.use(authenticate);
 
 router.get("/", read, validate({ query: feedListQuerySchema }), feedController.list);
 router.get("/ads/active", read, validate({ query: feedAdsQuerySchema }), feedController.listAds);
-router.post("/", participate, validate({ body: createPostSchema }), feedController.create);
+router.post(
+  "/",
+  participate,
+  requireUsage(USAGE_METRICS.FEED_POSTS),
+  validate({ body: createPostSchema }),
+  feedController.create,
+);
 router.get(
   "/:id",
   read,
@@ -49,6 +55,7 @@ router.delete(
 router.post(
   "/:id/comments",
   participate,
+  requireUsage(USAGE_METRICS.FEED_COMMENTS),
   validate({ params: postIdParamSchema, body: createCommentSchema }),
   feedController.addComment,
 );

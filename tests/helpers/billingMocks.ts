@@ -36,6 +36,11 @@ export const PRICE_AMOUNTS: Record<string, number> = {
   price_prem: 3999,
 };
 
+/** Billing interval of each fake price (anything not listed is monthly). */
+export const PRICE_INTERVALS: Record<string, "month" | "year"> = { price_y: "year" };
+
+let invoiceCounter = 0;
+
 export const billing = {
   subscription: null as Row | null,
   user: {} as Row,
@@ -284,7 +289,24 @@ export const stripeMock = {
       if (!sub) throw missing("subscription");
       if (params.items) {
         const price = params.items[0].price as string;
+        const before = sub.items.data[0].price;
+        const intervalChanged = (PRICE_INTERVALS[before.id] ?? "month") !== (PRICE_INTERVALS[price] ?? "month");
         sub.items.data[0].price = { id: price, unit_amount: PRICE_AMOUNTS[price] ?? null } as never;
+        // Stripe raises an invoice when the billing interval changes (whatever the proration
+        // setting) or when the caller asks for `always_invoice`; otherwise the proration is
+        // left on the next invoice. Amounts are a fixed fake: half of the old price is credited.
+        if (intervalChanged || params.proration_behavior === "always_invoice") {
+          const charge = (PRICE_AMOUNTS[price] ?? 0) - Math.round((PRICE_AMOUNTS[before.id] ?? 0) / 2);
+          invoiceCounter += 1;
+          const invoice = {
+            id: `in_change_${invoiceCounter}`,
+            amount_due: Math.max(0, charge),
+            currency: "eur",
+            ending_balance: charge < 0 ? charge : 0,
+            hosted_invoice_url: `https://invoice.stripe.test/in_change_${invoiceCounter}`,
+          };
+          sub.latest_invoice = (params.expand?.includes("latest_invoice") ? invoice : invoice.id) as never;
+        }
       }
       if ("cancel_at_period_end" in params) sub.cancel_at_period_end = params.cancel_at_period_end;
       if (params.cancel_at === "") sub.cancel_at = null;

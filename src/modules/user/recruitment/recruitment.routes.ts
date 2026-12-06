@@ -2,7 +2,7 @@ import { Router } from "express";
 import { authenticate } from "@/middleware/authenticate";
 import { uploadRateLimiter } from "@/middleware/rateLimit";
 import { validate } from "@/middleware/validate";
-import { FEATURES, requireFeature } from "@/modules/entitlements";
+import { FEATURES, USAGE_METRICS, requireFeature, requireUsage } from "@/modules/entitlements";
 import { cvUpload } from "@/shared/cv/cvStorage";
 import { recruitmentController } from "./recruitment.controller";
 import {
@@ -31,6 +31,7 @@ router.get(
 router.post(
   "/",
   post,
+  requireUsage(USAGE_METRICS.RECRUITMENT_JOBS),
   validate({ body: createJobSchema }),
   recruitmentController.create,
 );
@@ -67,6 +68,7 @@ router.delete(
 router.post(
   "/:id/apply",
   apply,
+  requireUsage(USAGE_METRICS.RECRUITMENT_APPLICATIONS),
   uploadRateLimiter,
   validate({ params: jobIdParamSchema }),
   ...cvUpload.single("cv"),

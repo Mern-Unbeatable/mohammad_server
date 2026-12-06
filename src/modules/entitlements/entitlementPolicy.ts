@@ -77,7 +77,7 @@ export const isGrantActive = (grant: GrantSnapshot, now = new Date()) =>
   grant.startsAt.getTime() <= now.getTime() &&
   (!grant.expiresAt || grant.expiresAt.getTime() > now.getTime());
 
-const hasActiveGrant = (
+export const hasActiveGrant = (
   subject: EntitlementSubject,
   kind: EntitlementGrantKind,
   now: Date,

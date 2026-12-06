@@ -12,6 +12,7 @@ import {
   planCodeParamSchema,
   revokeGrantSchema,
   updatePolicySchema,
+  updateUsageLimitsSchema,
   userIdParamSchema,
 } from "./subscriptions.validators";
 
@@ -28,6 +29,13 @@ router.patch(
 
 router.get("/policy", controller.getPolicy);
 router.put("/policy", validate({ body: updatePolicySchema }), controller.updatePolicy);
+
+router.get("/usage-limits", controller.getUsageLimits);
+router.put(
+  "/usage-limits",
+  validate({ body: updateUsageLimitsSchema }),
+  controller.updateUsageLimits,
+);
 
 router.get("/issues", controller.listIssues);
 

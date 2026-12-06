@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "@/middleware/authenticate";
 import { validate } from "@/middleware/validate";
-import { FEATURES, requireFeature } from "@/modules/entitlements";
+import { FEATURES, USAGE_METRICS, requireFeature, requireUsage } from "@/modules/entitlements";
 import { marketplaceController } from "./marketplace.controller";
 import {
   createListingSchema,
@@ -28,6 +28,7 @@ router.get(
 router.post(
   "/",
   sell,
+  requireUsage(USAGE_METRICS.MARKETPLACE_LISTINGS),
   validate({ body: createListingSchema }),
   marketplaceController.create,
 );
