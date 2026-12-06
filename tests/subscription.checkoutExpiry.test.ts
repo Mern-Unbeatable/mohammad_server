@@ -204,6 +204,40 @@ describe("Repeated and concurrent checkout requests", () => {
     expect(stripeMock.checkout.sessions.create).toHaveBeenCalledTimes(1);
   });
 
+  it("does not hand back an open session once a paid subscription exists elsewhere, and closes it", async () => {
+    await subscriptionsService.subscribe("u1", { planCode: "MEMBER_MONTHLY" });
+    putSession("cs_new", "open");
+    // Paid outside this checkout (another session or the Stripe dashboard); no webhook yet.
+    putStripeSubscription(stripeSubscription({ id: "sub_elsewhere" }));
+
+    expect(await errorCode(subscriptionsService.subscribe("u1", { planCode: "MEMBER_MONTHLY" })))
+      .toEqual({ status: 409, code: "SUBSCRIPTION_ALREADY_ACTIVE" });
+    expect(sessions.get("cs_new")!.status).toBe("expired");
+    expect(billing.subscription).toMatchObject({ stripeSubscriptionId: "sub_elsewhere", status: SubscriptionStatus.ACTIVE });
+    expect(stripeMock.checkout.sessions.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("still reuses the open session while its own subscription is mid-payment (incomplete)", async () => {
+    const first = await subscriptionsService.subscribe("u1", { planCode: "MEMBER_MONTHLY" });
+    putSession("cs_new", "open");
+    putStripeSubscription(stripeSubscription({ id: "sub_3ds", status: "incomplete" }));
+
+    const second = await subscriptionsService.subscribe("u1", { planCode: "MEMBER_MONTHLY" });
+
+    expect(second.payment.sessionId).toBe(first.payment.sessionId);
+    expect(sessions.get("cs_new")!.status).toBe("open");
+  });
+
+  it("refuses to reuse when Stripe cannot be checked for a live subscription", async () => {
+    await subscriptionsService.subscribe("u1", { planCode: "MEMBER_MONTHLY" });
+    putSession("cs_new", "open");
+    stripeMock.subscriptions.list.mockRejectedValueOnce(new Error("Stripe unavailable"));
+
+    expect(await errorCode(subscriptionsService.subscribe("u1", { planCode: "MEMBER_MONTHLY" })))
+      .toEqual({ status: 409, code: "CHECKOUT_IN_PROGRESS" });
+    expect(stripeMock.checkout.sessions.create).toHaveBeenCalledTimes(1);
+  });
+
   it("lets exactly one of two simultaneous requests create a session", async () => {
     const results = await Promise.allSettled([
       subscriptionsService.subscribe("u1", { planCode: "MEMBER_MONTHLY" }),

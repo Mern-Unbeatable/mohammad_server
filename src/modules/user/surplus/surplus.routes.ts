@@ -59,16 +59,20 @@ router.patch(
 );
 router.delete(
   "/:id/permanent",
+  publish,
   validate({ params: surplusIdParamSchema }),
   surplusController.purge,
 );
 router.delete(
   "/:id",
+  publish,
   validate({ params: surplusIdParamSchema }),
   surplusController.remove,
 );
+// Saving is a buyer-side action like an enquiry; browsing stays open.
 router.post(
   "/:id/save",
+  contact,
   validate({ params: surplusIdParamSchema }),
   surplusController.toggleSave,
 );

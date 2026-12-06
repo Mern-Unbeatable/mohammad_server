@@ -21,9 +21,12 @@ import {
   BILLING_AUDIT_ACTIONS,
   recordBillingAudit,
 } from "@/modules/payments/billingAudit";
-import { getPlanAvailability } from "@/modules/entitlements/entitlementSettings";
+import { getPlanAvailability, getUsageConfig } from "@/modules/entitlements/entitlementSettings";
 import { describeEntitlements } from "@/modules/entitlements/entitlementService";
 import { describeUsage } from "@/modules/entitlements/usageService";
+import { FEATURE_CATALOG } from "@/modules/entitlements/featureCatalog";
+import { USAGE_METRIC_CATALOG } from "@/modules/entitlements/usageCatalog";
+import { usageLimitFor } from "@/modules/entitlements/usagePolicy";
 import {
   checkoutTaxOptions,
   getPlanPriceId,
@@ -49,7 +52,11 @@ import {
   PLAN_CATALOGUE,
   planForSubscription,
   SUBSCRIPTION_PLANS,
+  TIER_RANK,
+  VAT_RATE_PERCENT,
+  vatInclusivePrice,
   type PlanDefinition,
+  type PlanTier,
 } from "./planCatalogue";
 import {
   applyCheckoutSession,
@@ -352,6 +359,33 @@ async function closeCheckoutSession(
   }
 }
 
+/**
+ * An open Checkout may only be handed back while the customer has no other
+ * subscription that bills: one can go live outside it (another session, the
+ * Stripe dashboard) while it is still payable. When one has, the session is
+ * closed so it cannot be paid twice. A subscription that is still mid-payment
+ * (`incomplete`) is this checkout's own and does not block reuse.
+ */
+async function assertCheckoutReusable(
+  stripe: Stripe,
+  current: Subscription,
+  plan: PlanDefinition,
+  session: Stripe.Checkout.Session,
+) {
+  if (!current.stripeCustomerId) return;
+  try {
+    await assertNoRemoteLiveSubscription(stripe, current.stripeCustomerId, current.userId, plan);
+  } catch (err) {
+    if (!(err instanceof ConflictError)) {
+      logger.warn({ userId: current.userId, err }, "Could not check Stripe before reusing a Checkout");
+      throw conflicts.checkoutInProgress();
+    }
+    if ((err.details as { code?: string } | undefined)?.code === "CHECKOUT_IN_PROGRESS") return;
+    await closeCheckoutSession(stripe, session.id, current.userId, session);
+    throw err;
+  }
+}
+
 /** Body for clearing a scheduled cancellation on a Stripe subscription. */
 const clearScheduledCancellation = (
   stripeSub: Stripe.Subscription,
@@ -415,19 +449,49 @@ async function resumeSubscription(userId: string) {
   return serializeSubscription(local ?? (await loadSubscription(userId)));
 }
 
-const publicPlan = (plan: PlanDefinition, available: boolean) => ({
-  code: plan.code,
-  id: plan.id,
-  family: plan.family,
-  tier: plan.tier,
-  label: plan.label,
-  interval: plan.interval,
-  price: plan.price / 100,
-  currency: plan.currency.toUpperCase(),
-  period: plan.period,
-  vat: plan.vat,
-  available,
-});
+const publicPlan = (plan: PlanDefinition, available: boolean) => {
+  const inclusive = vatInclusivePrice(plan);
+  return {
+    code: plan.code,
+    id: plan.id,
+    family: plan.family,
+    tier: plan.tier,
+    label: plan.label,
+    interval: plan.interval,
+    price: plan.price / 100,
+    currency: plan.currency.toUpperCase(),
+    period: plan.period,
+    vat: plan.vat,
+    vatRatePercent: VAT_RATE_PERCENT,
+    priceInclVat: inclusive === null ? null : inclusive / 100,
+    available,
+  };
+};
+
+/**
+ * Lowest tier that includes each gated feature, so plan pages are generated
+ * from the same catalogue the API enforces.
+ */
+const featureMatrix = () =>
+  FEATURE_CATALOG.map(({ key, label, minimumTier }) => ({ key, label, minimumTier }));
+
+/** Monthly allowances per tier, published only while an admin enforces them. */
+async function publishedUsageLimits() {
+  const config = await getUsageConfig();
+  if (!config.enforced) return { enforced: false, period: "month" as const, metrics: [] };
+  return {
+    enforced: true,
+    period: "month" as const,
+    metrics: USAGE_METRIC_CATALOG.map((metric) => ({
+      key: metric.key,
+      label: metric.label,
+      feature: metric.feature,
+      limits: Object.fromEntries(
+        (Object.keys(TIER_RANK) as PlanTier[]).map((tier) => [tier, usageLimitFor(config, tier, metric.key)]),
+      ),
+    })),
+  };
+}
 
 export const subscriptionsService = {
   async getPlans() {
@@ -453,6 +517,10 @@ export const subscriptionsService = {
         publicPlan(plan, isAvailable(plan)),
       ),
       features: MEMBERSHIP_FEATURES,
+      featureMatrix: featureMatrix(),
+      usageLimits: await publishedUsageLimits(),
+      // Whether Checkout adds VAT through Stripe Tax; VAT-inclusive prices are only meaningful when it does.
+      tax: { automatic: env.stripe.automaticTax, ratePercent: VAT_RATE_PERCENT },
       trialDays: DEFAULT_TRIAL_DAYS,
       paymentConfigured: isPaymentConfigured(),
       publishableKey: env.stripe.publishableKey || null,
@@ -509,6 +577,7 @@ export const subscriptionsService = {
         knownSession.url &&
         checkoutPlanCode(knownSession) === plan.code
       ) {
+        await assertCheckoutReusable(stripe, current, plan, knownSession);
         return {
           subscription: serializeSubscription(current),
           payment: {

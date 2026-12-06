@@ -7,6 +7,7 @@ import {
   PRICING_CURRENCY,
   PRICING_INPUT_SCHEMAS,
   PRICING_NORMALIZERS,
+  READ_ONLY_SETTING_KEYS,
   SETTING_KEYS,
   normalizeSponsoredPricing,
 } from "./settings.pricing";
@@ -70,6 +71,12 @@ export const settingsService = {
       throw new BadRequestError(
         "Billing settings are managed through /admin/subscriptions",
         { code: "RESERVED_SETTING_KEY" },
+      );
+    }
+    if (READ_ONLY_SETTING_KEYS.includes(key)) {
+      throw new BadRequestError(
+        "Membership prices come from the plan catalogue and Stripe and cannot be edited here",
+        { code: "SUBSCRIPTION_PRICING_READ_ONLY" },
       );
     }
     const value = await toStoredValue(key, input);

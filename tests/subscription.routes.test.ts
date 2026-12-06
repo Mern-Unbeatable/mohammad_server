@@ -47,6 +47,9 @@ describe("feature gates on routes", () => {
     ["POST", "/general", "general.publish"],
     ["POST", "/surplus", "surplus.publish"],
     ["POST", `/surplus/${ID}/enquire`, "surplus.contact"],
+    ["DELETE", `/surplus/${ID}`, "surplus.publish"],
+    ["DELETE", `/surplus/${ID}/permanent`, "surplus.publish"],
+    ["POST", `/surplus/${ID}/save`, "surplus.contact"],
   ])("%s %s is denied to an expired USER (%s)", async (method, path, feature) => {
     expireTrial();
 
@@ -64,6 +67,21 @@ describe("feature gates on routes", () => {
   it("lets a trial USER past the gate", async () => {
     const res = await app.request("GET", "/feed", { token: tokenFor("u1", Role.USER) });
     // The feed controller may fail on the mocked database, but never with the gate's 403.
+    expect(res.status).not.toBe(403);
+  });
+
+  it.each([
+    ["DELETE", `/surplus/${ID}`],
+    ["DELETE", `/surplus/${ID}/permanent`],
+    ["POST", `/surplus/${ID}/save`],
+  ])("lets a trial USER past the surplus gate on %s %s", async (method, path) => {
+    const res = await app.request(method, path, { token: tokenFor("u1", Role.USER) });
+    expect(res.status).not.toBe(403);
+  });
+
+  it("keeps surplus browsing open to an expired USER", async () => {
+    expireTrial();
+    const res = await app.request("GET", "/surplus", { token: tokenFor("u1", Role.USER) });
     expect(res.status).not.toBe(403);
   });
 
@@ -104,6 +122,36 @@ describe("account billing endpoints stay open to an expired USER", () => {
     const premium = data.catalogue.find((p: { code: string }) => p.code === "MEMBER_PREMIUM_MONTHLY");
     expect(premium).toMatchObject({ price: 39.99, available: false });
     expect(JSON.stringify(data)).not.toMatch(/price_m|sk_test/);
+  });
+
+  it("GET /subscriptions/plans publishes VAT, the feature matrix and no limits while they are off", async () => {
+    const res = await app.request("GET", "/subscriptions/plans");
+    const { data } = await res.json();
+
+    const byCode = (code: string) => data.catalogue.find((p: { code: string }) => p.code === code);
+    // Prices exclude 21% VAT, rounded per invoice line as Stripe Tax does.
+    expect(byCode("MEMBER_MONTHLY")).toMatchObject({ tier: "BASIC", price: 19.99, vat: "EXCLUSIVE", vatRatePercent: 21, priceInclVat: 24.19 });
+    expect(byCode("MEMBER_STANDARD_MONTHLY")).toMatchObject({ tier: "STANDARD", price: 29.99, vat: "EXCLUSIVE", priceInclVat: 36.29 });
+    expect(byCode("MEMBER_PREMIUM_MONTHLY")).toMatchObject({ tier: "PREMIUM", price: 39.99, vat: "EXCLUSIVE", priceInclVat: 48.39 });
+    // No yearly price is approved, so none is computed for display.
+    expect(byCode("MEMBER_YEARLY")).toMatchObject({ vat: "UNCONFIRMED", priceInclVat: null });
+    expect(data.tax).toEqual({ automatic: expect.any(Boolean), ratePercent: 21 });
+
+    expect(data.featureMatrix).toHaveLength(14);
+    expect(data.featureMatrix[0]).toEqual({ key: "feed.read", label: expect.any(String), minimumTier: "BASIC" });
+    expect(data.usageLimits).toEqual({ enforced: false, period: "month", metrics: [] });
+  });
+
+  it("GET /subscriptions/plans publishes per-tier limits once an admin enforces them", async () => {
+    billing.settings.set("subscription_usage_limits", {
+      enforced: true,
+      limits: { BASIC: { "marketplace.listings": 5 }, STANDARD: { "marketplace.listings": 20 } },
+    });
+    const { data } = await (await app.request("GET", "/subscriptions/plans")).json();
+
+    const listings = data.usageLimits.metrics.find((m: { key: string }) => m.key === "marketplace.listings");
+    expect(data.usageLimits.enforced).toBe(true);
+    expect(listings.limits).toEqual({ BASIC: 5, STANDARD: 20, PREMIUM: null });
   });
 });
 
@@ -164,6 +212,25 @@ describe("admin billing routes", () => {
     expect(res.status).toBe(200);
     expect((await res.json()).data).toMatchObject({ code: "MEMBER_YEARLY", enabled: false, purchasable: false });
     expect(billing.audit[0]).toMatchObject({ action: "PLAN_AVAILABILITY_CHANGED" });
+  });
+
+  it("serve membership prices from the plan catalogue and refuse edits that would not change billing", async () => {
+    billing.user.role = Role.ADMIN;
+    // A value saved before the setting became read-only must not be shown as if it applied.
+    billing.settings.set("subscription_pricing", { monthly: 9.99, yearly: 99 });
+
+    const read = await app.request("GET", "/admin/settings/subscription_pricing", {
+      token: tokenFor("u1", Role.ADMIN),
+    });
+    expect((await read.json()).data).toEqual({ monthly: 19.99, yearly: 239.88 });
+
+    const write = await app.request("PUT", "/admin/settings/subscription_pricing", {
+      token: tokenFor("u1", Role.ADMIN),
+      body: { value: { monthly: 5, yearly: 50 } },
+    });
+    expect(write.status).toBe(400);
+    expect((await write.json()).error.details).toMatchObject({ code: "SUBSCRIPTION_PRICING_READ_ONLY" });
+    expect(billing.settings.get("subscription_pricing")).toEqual({ monthly: 9.99, yearly: 99 });
   });
 
   it("block billing keys on the generic settings endpoint", async () => {

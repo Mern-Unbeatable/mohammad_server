@@ -48,10 +48,12 @@ const yearly = {
  * Stripe Price ID is configured and an admin has not disabled it.
  *
  * MEMBER_MONTHLY / MEMBER_YEARLY are the existing individual membership
- * (€19.99/month, the client's "Basic" price). Standard and Premium carry the
- * client's proposed prices; their VAT basis and feature differences are not
- * confirmed, so they grant the same features as Basic until a feature matrix
- * is approved (see entitlements/featureCatalog.ts).
+ * (€19.99/month, the client's "Basic" price). Standard (€29.99) and Premium
+ * (€39.99) are the client's approved monthly prices, excluding VAT. Their
+ * feature differences are not approved yet, so they grant the same features
+ * as Basic (see entitlements/featureCatalog.ts). Yearly pricing is not
+ * approved: MEMBER_YEARLY is kept for existing subscribers and no yearly
+ * Standard or Premium plan exists.
  *
  * Supplier plans (€39–€99/month range) are intentionally absent: final tier
  * prices and benefits are not confirmed. Add SUPPLIER entries here (with a
@@ -88,7 +90,7 @@ export const SUBSCRIPTION_PLANS: readonly PlanDefinition[] = [
     tier: "STANDARD",
     label: "Standard",
     price: 2999,
-    vat: "UNCONFIRMED",
+    vat: "EXCLUSIVE",
     priceEnvKey: "STRIPE_PRICE_MEMBER_STANDARD_MONTHLY",
   },
   {
@@ -99,7 +101,7 @@ export const SUBSCRIPTION_PLANS: readonly PlanDefinition[] = [
     tier: "PREMIUM",
     label: "Premium",
     price: 3999,
-    vat: "UNCONFIRMED",
+    vat: "EXCLUSIVE",
     priceEnvKey: "STRIPE_PRICE_MEMBER_PREMIUM_MONTHLY",
   },
 ];
@@ -128,6 +130,21 @@ export const planForSubscription = (row: {
   (row.plan === SubscriptionPlan.MONTHLY || row.plan === SubscriptionPlan.YEARLY
     ? findPlan(LEGACY_PLAN_CODES[row.plan])
     : undefined);
+
+/** VAT rate the client confirmed for membership prices. */
+export const VAT_RATE_PERCENT = 21;
+
+/**
+ * VAT-inclusive display amount in cents, or null when the plan's VAT basis is
+ * unconfirmed. Rounded per invoice line like Stripe Tax, so it matches what
+ * Checkout charges at 21%. Stripe Tax stays authoritative: customers it taxes
+ * at another rate (or not at all, e.g. EU reverse charge) pay a different total.
+ */
+export const vatInclusivePrice = (plan: PlanDefinition): number | null => {
+  if (plan.vat === "INCLUSIVE") return plan.price;
+  if (plan.vat !== "EXCLUSIVE") return null;
+  return plan.price + Math.round((plan.price * VAT_RATE_PERCENT) / 100);
+};
 
 /** Yearly-normalised amount, used to tell an upgrade from a downgrade. */
 export const annualisedPrice = (plan: PlanDefinition) =>
