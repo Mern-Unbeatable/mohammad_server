@@ -108,6 +108,23 @@ export function subscriptionAccess(
   return { tier: planForSubscription(subscription)?.tier ?? "BASIC", source: "SUBSCRIPTION" };
 }
 
+/**
+ * Member access with grandfathering applied: a paid Basic plan counts as
+ * Standard while the account holds a MEMBER_GRANDFATHERED grant. Trials are
+ * never lifted. Grants must be loaded for the lift to apply.
+ */
+export function memberAccess(subject: EntitlementSubject, now = new Date()) {
+  const access = subscriptionAccess(subject.subscription, SubscriptionProductFamily.MEMBER, now);
+  if (
+    access?.source === "SUBSCRIPTION" &&
+    access.tier === "BASIC" &&
+    hasActiveGrant(subject, EntitlementGrantKind.MEMBER_GRANDFATHERED, now)
+  ) {
+    return { ...access, tier: "STANDARD" as PlanTier };
+  }
+  return access;
+}
+
 /** The single access decision used by every gated route. Pure. */
 export function evaluateFeatureAccess(
   subject: EntitlementSubject,
@@ -136,11 +153,7 @@ export function evaluateFeatureAccess(
   }
 
   let upgradeNeeded = false;
-  const access = subscriptionAccess(
-    subject.subscription,
-    SubscriptionProductFamily.MEMBER,
-    now,
-  );
+  const access = memberAccess(subject, now);
   if (access) {
     if (TIER_RANK[access.tier] >= TIER_RANK[featureDefinition(feature).minimumTier]) {
       return allow(access.source);

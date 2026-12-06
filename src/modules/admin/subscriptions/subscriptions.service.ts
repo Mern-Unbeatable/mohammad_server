@@ -25,7 +25,12 @@ import {
   saveBillingSetting,
 } from "@/modules/entitlements/entitlementSettings";
 import { USAGE_METRIC_CATALOG, type UsageMetricKey } from "@/modules/entitlements/usageCatalog";
-import { findPlan, SUBSCRIPTION_PLANS, type PlanTier } from "@/modules/user/subscriptions/planCatalogue";
+import {
+  findPlan,
+  SUBSCRIPTION_PLANS,
+  TIER_RANK,
+  type PlanTier,
+} from "@/modules/user/subscriptions/planCatalogue";
 import { planPriceId } from "@/modules/user/subscriptions/stripeClient";
 import { subscriptionsService } from "@/modules/user/subscriptions/subscriptions.service";
 import type { UpdatePolicyInput, UpdateUsageLimitsInput } from "./subscriptions.validators";
@@ -66,6 +71,19 @@ const hasPurchasableSupplierPlan = (availability: Record<string, boolean>) =>
       Boolean(planPriceId(plan)),
   );
 
+/** A member plan above Basic is on sale, so a member who reaches a Basic limit can upgrade. */
+const hasPurchasableUpgradePlan = (availability: Record<string, boolean>) =>
+  SUBSCRIPTION_PLANS.some(
+    (plan) =>
+      plan.family === SubscriptionProductFamily.MEMBER &&
+      TIER_RANK[plan.tier] > TIER_RANK.BASIC &&
+      availability[plan.code] &&
+      Boolean(planPriceId(plan)),
+  );
+
+const upgradePlanUnavailable = (message: string) =>
+  new ConflictError(message, { code: "UPGRADE_PLAN_UNAVAILABLE" });
+
 export const adminSubscriptionsService = {
   /** Catalogue with configuration state and subscriber counts. Price IDs themselves are not returned. */
   async listPlans() {
@@ -105,6 +123,16 @@ export const adminSubscriptionsService = {
     if (!findPlan(code)) throw new NotFoundError("Plan not found");
     const { availability } = await freshSettings();
     const next = { ...availability, [code]: enabled };
+    if (
+      !enabled &&
+      (await getUsageConfig()).enforced &&
+      hasPurchasableUpgradePlan(availability) &&
+      !hasPurchasableUpgradePlan(next)
+    ) {
+      throw upgradePlanUnavailable(
+        "Usage limits are on: switch them off before withdrawing the last plan above Basic",
+      );
+    }
 
     await prisma.$transaction(async (tx) => {
       await saveBillingSetting(tx, BILLING_SETTING_KEYS.planAvailability, next);
@@ -173,10 +201,11 @@ export const adminSubscriptionsService = {
   },
 
   async getUsageLimits() {
-    invalidateBillingSettings();
+    const { availability } = await freshSettings();
     const config = await getUsageConfig();
     return {
       ...config,
+      upgradePlanAvailable: hasPurchasableUpgradePlan(availability),
       period: "month" as const,
       tiers: ["BASIC", "STANDARD", "PREMIUM"] as const,
       metrics: USAGE_METRIC_CATALOG,
@@ -187,9 +216,13 @@ export const adminSubscriptionsService = {
    * Update the monthly usage caps. Nothing is enforced until `enforced` is
    * true, so limits can be prepared and reviewed first. Merges per tier and
    * metric; `null` removes a cap.
+   *
+   * Enforcement can only be switched on while a plan above Basic is on sale.
+   * The first time it is, every billed Basic subscriber is grandfathered to
+   * Standard limits in the same transaction.
    */
   async updateUsageLimits(input: UpdateUsageLimitsInput, actorId: string) {
-    invalidateBillingSettings();
+    const { availability } = await freshSettings();
     const before = await getUsageConfig();
     const limits = structuredClone(before.limits);
     for (const [tier, metrics] of Object.entries(input.limits ?? {})) {
@@ -200,18 +233,38 @@ export const adminSubscriptionsService = {
       }
       if (!Object.keys(caps).length) delete limits[tier as PlanTier];
     }
-    const next = { enforced: input.enforced ?? before.enforced, limits };
+    const enforced = input.enforced ?? before.enforced;
+    const enabling = enforced && !before.enforced;
+    if (enabling && !hasPurchasableUpgradePlan(availability)) {
+      throw upgradePlanUnavailable(
+        "Usage limits need a plan above Basic on sale, so members who reach a limit can upgrade",
+      );
+    }
+    const firstLaunch = enabling && !before.grandfatheredAt;
+    const next = {
+      enforced,
+      limits,
+      grandfatheredAt: firstLaunch ? new Date().toISOString() : before.grandfatheredAt,
+    };
 
-    await prisma.$transaction(async (tx) => {
+    const grandfathered = await prisma.$transaction(async (tx) => {
       await saveBillingSetting(tx, BILLING_SETTING_KEYS.usageLimits, next);
+      const result = firstLaunch
+        ? await entitlementGrantsService.grandfatherBasicMembers(
+            { reason: "Basic subscriber when usage limits started" },
+            actorId,
+            tx,
+          )
+        : { granted: 0 };
       await writeBillingAudit(tx, {
         action: BILLING_AUDIT_ACTIONS.POLICY_CHANGED,
         actorId,
-        details: { usageLimits: { before, after: next } },
+        details: { usageLimits: { before, after: next }, grandfathered: result.granted },
       });
+      return result.granted;
     });
     invalidateBillingSettings();
-    return this.getUsageLimits();
+    return { ...(await this.getUsageLimits()), grandfathered };
   },
 
   /** Everything support needs about one account's billing, without calling Stripe. */

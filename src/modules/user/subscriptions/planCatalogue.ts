@@ -43,17 +43,26 @@ const yearly = {
   currency: "eur",
 } as const;
 
+/** Approved monthly member prices in cents, excluding VAT. */
+export const MEMBER_MONTHLY_PRICES: Record<PlanTier, number> = {
+  BASIC: 1999,
+  STANDARD: 2999,
+  PREMIUM: 3999,
+};
+
+/** A yearly plan costs twelve monthly payments: there is no yearly discount. */
+export const yearlyPriceFor = (tier: PlanTier) => MEMBER_MONTHLY_PRICES[tier] * 12;
+
 /**
  * Every recurring plan the platform can sell. A plan is only offered once its
  * Stripe Price ID is configured and an admin has not disabled it.
  *
- * MEMBER_MONTHLY / MEMBER_YEARLY are the existing individual membership
- * (€19.99/month, the client's "Basic" price). Standard (€29.99) and Premium
- * (€39.99) are the client's approved monthly prices, excluding VAT. Their
- * feature differences are not approved yet, so they grant the same features
- * as Basic (see entitlements/featureCatalog.ts). Yearly pricing is not
- * approved: MEMBER_YEARLY is kept for existing subscribers and no yearly
- * Standard or Premium plan exists.
+ * MEMBER_MONTHLY / MEMBER_YEARLY are the original individual membership, the
+ * client's "Basic" tier. Standard and Premium are the client's approved
+ * tiers. Every tier is sold monthly and yearly, all prices excluding VAT, and
+ * a yearly plan costs twelve monthly payments. Features are identical across
+ * tiers; Standard differs by higher monthly usage limits (see
+ * entitlements/usagePolicy.ts).
  *
  * Supplier plans (€39–€99/month range) are intentionally absent: final tier
  * prices and benefits are not confirmed. Add SUPPLIER entries here (with a
@@ -67,7 +76,7 @@ export const SUBSCRIPTION_PLANS: readonly PlanDefinition[] = [
     family: SubscriptionProductFamily.MEMBER,
     tier: "BASIC",
     label: "Monthly",
-    price: 1999,
+    price: MEMBER_MONTHLY_PRICES.BASIC,
     vat: "EXCLUSIVE",
     priceEnvKey: "STRIPE_PRICE_MONTHLY",
   },
@@ -78,8 +87,8 @@ export const SUBSCRIPTION_PLANS: readonly PlanDefinition[] = [
     family: SubscriptionProductFamily.MEMBER,
     tier: "BASIC",
     label: "Yearly",
-    price: 23988,
-    vat: "UNCONFIRMED",
+    price: yearlyPriceFor("BASIC"),
+    vat: "EXCLUSIVE",
     priceEnvKey: "STRIPE_PRICE_YEARLY",
   },
   {
@@ -89,9 +98,20 @@ export const SUBSCRIPTION_PLANS: readonly PlanDefinition[] = [
     family: SubscriptionProductFamily.MEMBER,
     tier: "STANDARD",
     label: "Standard",
-    price: 2999,
+    price: MEMBER_MONTHLY_PRICES.STANDARD,
     vat: "EXCLUSIVE",
     priceEnvKey: "STRIPE_PRICE_MEMBER_STANDARD_MONTHLY",
+  },
+  {
+    ...yearly,
+    code: "MEMBER_STANDARD_YEARLY",
+    id: "standard-yearly",
+    family: SubscriptionProductFamily.MEMBER,
+    tier: "STANDARD",
+    label: "Standard Yearly",
+    price: yearlyPriceFor("STANDARD"),
+    vat: "EXCLUSIVE",
+    priceEnvKey: "STRIPE_PRICE_MEMBER_STANDARD_YEARLY",
   },
   {
     ...monthly,
@@ -100,9 +120,20 @@ export const SUBSCRIPTION_PLANS: readonly PlanDefinition[] = [
     family: SubscriptionProductFamily.MEMBER,
     tier: "PREMIUM",
     label: "Premium",
-    price: 3999,
+    price: MEMBER_MONTHLY_PRICES.PREMIUM,
     vat: "EXCLUSIVE",
     priceEnvKey: "STRIPE_PRICE_MEMBER_PREMIUM_MONTHLY",
+  },
+  {
+    ...yearly,
+    code: "MEMBER_PREMIUM_YEARLY",
+    id: "premium-yearly",
+    family: SubscriptionProductFamily.MEMBER,
+    tier: "PREMIUM",
+    label: "Premium Yearly",
+    price: yearlyPriceFor("PREMIUM"),
+    vat: "EXCLUSIVE",
+    priceEnvKey: "STRIPE_PRICE_MEMBER_PREMIUM_YEARLY",
   },
 ];
 

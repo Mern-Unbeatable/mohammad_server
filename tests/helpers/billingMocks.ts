@@ -21,7 +21,7 @@ import {
  *     return { ...(await importOriginal<object>()), getStripe: () => stripeMock };
  *   });
  *
- * Price ids used here: price_m, price_y, price_std, price_prem.
+ * Price ids used here: price_m, price_y, price_std, price_prem, price_std_y, price_prem_y.
  */
 
 export const DAY = 86_400_000;
@@ -34,10 +34,16 @@ export const PRICE_AMOUNTS: Record<string, number> = {
   price_y: 23988,
   price_std: 2999,
   price_prem: 3999,
+  price_std_y: 35988,
+  price_prem_y: 47988,
 };
 
 /** Billing interval of each fake price (anything not listed is monthly). */
-export const PRICE_INTERVALS: Record<string, "month" | "year"> = { price_y: "year" };
+export const PRICE_INTERVALS: Record<string, "month" | "year"> = {
+  price_y: "year",
+  price_std_y: "year",
+  price_prem_y: "year",
+};
 
 let invoiceCounter = 0;
 
@@ -47,6 +53,8 @@ export const billing = {
   grants: [] as Row[],
   /** Accounts returned by the supplier query used for grandfathering. */
   supplierIds: [] as string[],
+  /** Other members' subscription rows, returned (filtered) by `subscription.findMany`. */
+  memberRows: [] as Row[],
   settings: new Map<string, unknown>(),
   audit: [] as Row[],
 };
@@ -194,6 +202,11 @@ export const prismaMock: Row = {
       return { count: 1 };
     }),
     groupBy: vi.fn(async () => []),
+    // The `user` relation filter is not modelled: rows are assumed to belong to members.
+    findMany: vi.fn(async ({ where }: { where: Row }) => {
+      const { user: _user, ...own } = where;
+      return billing.memberRows.filter((row) => matches(row, own)).map((row) => ({ ...row }));
+    }),
   },
   user: {
     findUnique: vi.fn(async () => ({
@@ -204,7 +217,9 @@ export const prismaMock: Row = {
     findMany: vi.fn(async () => billing.supplierIds.map((id) => ({ id }))),
   },
   entitlementGrant: {
-    findMany: vi.fn(async () => billing.grants.map((grant) => ({ ...grant }))),
+    findMany: vi.fn(async ({ where }: { where?: Row } = {}) =>
+      billing.grants.filter((grant) => !where || matches(grant, where)).map((grant) => ({ ...grant })),
+    ),
     findFirst: vi.fn(async ({ where }: { where: Row }) => {
       const grant = billing.grants.find((item) => matches(item, where));
       return grant ? { ...grant } : null;
@@ -336,6 +351,7 @@ export function resetBilling(
   };
   billing.grants = [];
   billing.supplierIds = [];
+  billing.memberRows = [];
   billing.settings.clear();
   billing.audit = [];
   stripeState.subscriptions.clear();

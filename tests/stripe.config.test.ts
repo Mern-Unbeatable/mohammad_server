@@ -21,7 +21,7 @@ import {
   planForStripePriceId,
   planPriceId,
 } from "@/modules/user/subscriptions/stripeClient";
-import { findPlan } from "@/modules/user/subscriptions/planCatalogue";
+import { findPlan, SUBSCRIPTION_PLANS } from "@/modules/user/subscriptions/planCatalogue";
 
 beforeEach(() => {
   envMock.isProduction = true;
@@ -68,5 +68,40 @@ describe("plan ↔ Stripe Price mapping", () => {
   it("leaves unconfigured plans without a Price", () => {
     expect(planPriceId(findPlan("MEMBER_STANDARD_MONTHLY")!)).toBeNull();
     expect(planForStripePriceId("price_unknown")).toBeNull();
+  });
+
+  it("maps each yearly tier plan to its own Price variable", () => {
+    envMock.stripe.priceIds.STRIPE_PRICE_MEMBER_STANDARD_YEARLY = "price_std_y";
+    envMock.stripe.priceIds.STRIPE_PRICE_MEMBER_PREMIUM_YEARLY = "price_prem_y";
+    expect(planForStripePriceId("price_std_y")?.code).toBe("MEMBER_STANDARD_YEARLY");
+    expect(planForStripePriceId("price_prem_y")?.code).toBe("MEMBER_PREMIUM_YEARLY");
+  });
+});
+
+describe("member plan catalogue", () => {
+  const member = SUBSCRIPTION_PLANS.filter((plan) => plan.family === "MEMBER");
+
+  it.each(["BASIC", "STANDARD", "PREMIUM"] as const)("sells %s monthly and yearly, a year costing twelve months", (tier) => {
+    const monthlyPlan = member.find((plan) => plan.tier === tier && plan.period === "month")!;
+    const yearlyPlan = member.find((plan) => plan.tier === tier && plan.period === "year")!;
+    expect(yearlyPlan.price).toBe(monthlyPlan.price * 12);
+    expect([monthlyPlan.vat, yearlyPlan.vat]).toEqual(["EXCLUSIVE", "EXCLUSIVE"]);
+  });
+
+  it("prices the tiers as approved", () => {
+    expect(member.map((plan) => [plan.code, plan.price])).toEqual([
+      ["MEMBER_MONTHLY", 1999],
+      ["MEMBER_YEARLY", 23988],
+      ["MEMBER_STANDARD_MONTHLY", 2999],
+      ["MEMBER_STANDARD_YEARLY", 35988],
+      ["MEMBER_PREMIUM_MONTHLY", 3999],
+      ["MEMBER_PREMIUM_YEARLY", 47988],
+    ]);
+  });
+
+  it("gives every plan its own code, id and Price variable", () => {
+    for (const field of ["code", "id", "priceEnvKey"] as const) {
+      expect(new Set(SUBSCRIPTION_PLANS.map((plan) => plan[field])).size).toBe(SUBSCRIPTION_PLANS.length);
+    }
   });
 });

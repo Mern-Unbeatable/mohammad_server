@@ -16,6 +16,7 @@ import {
 import {
   DEFAULT_POLICY_CONFIG,
   evaluateFeatureAccess,
+  memberAccess,
   subscriptionAccess,
   summarizeEntitlements,
   type EntitlementSubject,
@@ -113,6 +114,34 @@ describe("members (Role.USER)", () => {
       .toEqual({ tier: "PREMIUM", source: "SUBSCRIPTION" });
     expect(subscriptionAccess(paid({ planCode: null, plan: "YEARLY" }), SubscriptionProductFamily.MEMBER))
       .toEqual({ tier: "BASIC", source: "SUBSCRIPTION" });
+  });
+
+  describe("member grandfathering", () => {
+    const grandfathered = [grant(EntitlementGrantKind.MEMBER_GRANDFATHERED)];
+
+    it("counts a paid Basic plan as Standard", () => {
+      expect(memberAccess({ role: Role.USER, subscription: paid(), grants: grandfathered }))
+        .toEqual({ tier: "STANDARD", source: "SUBSCRIPTION" });
+      expect(memberAccess({ role: Role.USER, subscription: paid() }))
+        .toEqual({ tier: "BASIC", source: "SUBSCRIPTION" });
+    });
+
+    it("never lifts a trial, a higher plan or a lapsed plan", () => {
+      expect(memberAccess({ role: Role.USER, subscription: trial(), grants: grandfathered })?.tier).toBe("BASIC");
+      expect(
+        memberAccess({ role: Role.USER, subscription: paid({ planCode: "MEMBER_PREMIUM_MONTHLY" }), grants: grandfathered })?.tier,
+      ).toBe("PREMIUM");
+      expect(
+        memberAccess({ role: Role.USER, subscription: paid({ status: SubscriptionStatus.EXPIRED }), grants: grandfathered }),
+      ).toBeNull();
+    });
+
+    it("gives no access on its own", () => {
+      expect(decide({ role: Role.USER, subscription: null, grants: grandfathered })).toEqual({
+        allowed: false,
+        code: "SUBSCRIPTION_REQUIRED",
+      });
+    });
   });
 });
 

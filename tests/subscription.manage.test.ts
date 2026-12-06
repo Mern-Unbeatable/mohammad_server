@@ -7,6 +7,8 @@ vi.hoisted(() => {
   process.env.STRIPE_PRICE_YEARLY = "price_y";
   process.env.STRIPE_PRICE_MEMBER_STANDARD_MONTHLY = "price_std";
   process.env.STRIPE_PRICE_MEMBER_PREMIUM_MONTHLY = "price_prem";
+  process.env.STRIPE_PRICE_MEMBER_STANDARD_YEARLY = "price_std_y";
+  process.env.STRIPE_PRICE_MEMBER_PREMIUM_YEARLY = "price_prem_y";
 });
 
 vi.mock("@/infrastructure/prisma", async () => ({
@@ -160,6 +162,39 @@ describe("changePlan()", () => {
 
       expect(updateParams(0)[1].proration_behavior).toBe("always_invoice");
       expect(result.change).toMatchObject({ kind: "interval_change", proration: "interval_change" });
+    });
+
+    it("Standard monthly → Standard yearly moves the same subscription to the yearly Price", async () => {
+      billing.subscription = paidRow({ planCode: "MEMBER_STANDARD_MONTHLY", stripePriceId: "price_std" });
+      putStripeSubscription(stripeSubscription({ price: "price_std" }));
+
+      const result = await subscriptionsService.changePlan("u1", "MEMBER_STANDARD_YEARLY");
+
+      expect(updateParams(0)).toEqual([
+        "sub_1",
+        expect.objectContaining({ items: [{ id: "si_1", price: "price_std_y" }], proration_behavior: "always_invoice" }),
+        expect.anything(),
+      ]);
+      expect(result.change).toMatchObject({ status: "applied", kind: "interval_change" });
+      expect(billing.subscription).toMatchObject({ planCode: "MEMBER_STANDARD_YEARLY", amount: 35988 });
+      expect(stripeMock.checkout.sessions.create).not.toHaveBeenCalled();
+    });
+
+    it("Premium yearly → Standard yearly is a downgrade credited to the next invoice", async () => {
+      billing.subscription = paidRow({
+        plan: "YEARLY",
+        planCode: "MEMBER_PREMIUM_YEARLY",
+        stripePriceId: "price_prem_y",
+        amount: 47988,
+        billingCycle: "Yearly",
+      });
+      putStripeSubscription(stripeSubscription({ price: "price_prem_y" }));
+
+      const result = await subscriptionsService.changePlan("u1", "MEMBER_STANDARD_YEARLY");
+
+      expect(updateParams(0)[1].proration_behavior).toBe("create_prorations");
+      expect(result.change).toMatchObject({ kind: "downgrade", proration: "credited_next_invoice" });
+      expect(billing.subscription!.planCode).toBe("MEMBER_STANDARD_YEARLY");
     });
 
     it("reports what Stripe did: no new invoice means no claim that anything was charged", async () => {

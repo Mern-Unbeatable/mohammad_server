@@ -1,5 +1,12 @@
-import { EntitlementGrantKind, ProfileType, Role } from "@prisma/client";
+import {
+  EntitlementGrantKind,
+  ProfileType,
+  Role,
+  SubscriptionProductFamily,
+  SubscriptionStatus,
+} from "@prisma/client";
 import { prisma } from "@/infrastructure/prisma";
+import { planForSubscription } from "@/modules/user/subscriptions/planCatalogue";
 import { BadRequestError, NotFoundError } from "@/shared/errors/AppError";
 import {
   BILLING_AUDIT_ACTIONS,
@@ -31,7 +38,17 @@ function assertEligible(
   if (kind === EntitlementGrantKind.SUPPLIER_GRANDFATHERED && user.role !== Role.SUPPLIER) {
     throw new BadRequestError("Supplier grandfathering only applies to supplier accounts");
   }
+  if (kind === EntitlementGrantKind.MEMBER_GRANDFATHERED && user.role !== Role.USER) {
+    throw new BadRequestError("Member grandfathering only applies to member accounts");
+  }
 }
+
+/** Member subscriptions that still bill (a scheduled cancellation or an overdue payment still counts). */
+const BILLED_MEMBER_STATUSES = [
+  SubscriptionStatus.ACTIVE,
+  SubscriptionStatus.CANCELLED,
+  SubscriptionStatus.PAST_DUE,
+];
 
 export const entitlementGrantsService = {
   list(userId: string) {
@@ -152,5 +169,57 @@ export const entitlementGrantsService = {
       },
     });
     return { granted: suppliers.length };
+  },
+
+  /**
+   * Grandfather every member whose Stripe-billed plan is Basic (monthly or
+   * yearly) and who has no open member grant yet. Run when usage limits are
+   * first switched on, so existing Basic subscribers keep Standard limits.
+   * Trial accounts are not subscribers and are not grandfathered.
+   */
+  async grandfatherBasicMembers(
+    input: { reason: string },
+    actorId: string,
+    client: Pick<typeof prisma, "subscription" | "entitlementGrant" | "billingAuditLog"> = prisma,
+  ) {
+    const billed = await client.subscription.findMany({
+      where: {
+        productFamily: SubscriptionProductFamily.MEMBER,
+        stripeSubscriptionId: { not: null },
+        status: { in: BILLED_MEMBER_STATUSES },
+        user: { role: Role.USER },
+      },
+      select: { userId: true, planCode: true, plan: true },
+    });
+    const basic = billed.filter((row) => planForSubscription(row)?.tier === "BASIC");
+    const alreadyGranted = new Set(
+      (
+        await client.entitlementGrant.findMany({
+          where: {
+            kind: EntitlementGrantKind.MEMBER_GRANDFATHERED,
+            revokedAt: null,
+            userId: { in: basic.map((row) => row.userId) },
+          },
+          select: { userId: true },
+        })
+      ).map((grant) => grant.userId),
+    );
+    const userIds = basic.map((row) => row.userId).filter((id) => !alreadyGranted.has(id));
+    if (userIds.length === 0) return { granted: 0 };
+
+    await client.entitlementGrant.createMany({
+      data: userIds.map((userId) => ({
+        userId,
+        kind: EntitlementGrantKind.MEMBER_GRANDFATHERED,
+        reason: input.reason,
+        grantedById: actorId,
+      })),
+    });
+    await writeBillingAudit(client, {
+      action: BILLING_AUDIT_ACTIONS.MEMBERS_GRANDFATHERED,
+      actorId,
+      details: { count: userIds.length, reason: input.reason },
+    });
+    return { granted: userIds.length };
   },
 };

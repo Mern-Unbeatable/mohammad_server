@@ -61,6 +61,21 @@ describe("issuing grants", () => {
     ).rejects.toMatchObject({ statusCode: 400 });
   });
 
+  it("only gives member grandfathering to member accounts", async () => {
+    billing.user = { ...billing.user, role: Role.SUPPLIER };
+    await expect(
+      entitlementGrantsService.grant("u1", { kind: EntitlementGrantKind.MEMBER_GRANDFATHERED, reason }, "admin1"),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    billing.user = { ...billing.user, role: Role.USER };
+    const grant = await entitlementGrantsService.grant(
+      "u1",
+      { kind: EntitlementGrantKind.MEMBER_GRANDFATHERED, reason },
+      "admin1",
+    );
+    expect(grant).toMatchObject({ kind: "MEMBER_GRANDFATHERED", grantedById: "admin1" });
+  });
+
   it("rejects an expiry in the past", async () => {
     await expect(
       entitlementGrantsService.grant(

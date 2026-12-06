@@ -6,6 +6,10 @@ vi.hoisted(() => {
   process.env.STRIPE_SECRET_KEY = "sk_test";
   process.env.STRIPE_PRICE_MONTHLY = "price_m";
   process.env.STRIPE_PRICE_YEARLY = "price_y";
+  // Tier plans stay unconfigured whatever the local .env holds (dotenv never overrides a set variable).
+  for (const tier of ["STANDARD", "PREMIUM"]) {
+    for (const interval of ["MONTHLY", "YEARLY"]) process.env[`STRIPE_PRICE_MEMBER_${tier}_${interval}`] = "";
+  }
 });
 
 vi.mock("@/infrastructure/prisma", async () => ({
@@ -133,8 +137,10 @@ describe("account billing endpoints stay open to an expired USER", () => {
     expect(byCode("MEMBER_MONTHLY")).toMatchObject({ tier: "BASIC", price: 19.99, vat: "EXCLUSIVE", vatRatePercent: 21, priceInclVat: 24.19 });
     expect(byCode("MEMBER_STANDARD_MONTHLY")).toMatchObject({ tier: "STANDARD", price: 29.99, vat: "EXCLUSIVE", priceInclVat: 36.29 });
     expect(byCode("MEMBER_PREMIUM_MONTHLY")).toMatchObject({ tier: "PREMIUM", price: 39.99, vat: "EXCLUSIVE", priceInclVat: 48.39 });
-    // No yearly price is approved, so none is computed for display.
-    expect(byCode("MEMBER_YEARLY")).toMatchObject({ vat: "UNCONFIRMED", priceInclVat: null });
+    // Yearly plans cost twelve monthly payments, also excluding VAT.
+    expect(byCode("MEMBER_YEARLY")).toMatchObject({ tier: "BASIC", price: 239.88, vat: "EXCLUSIVE", priceInclVat: 290.25 });
+    expect(byCode("MEMBER_STANDARD_YEARLY")).toMatchObject({ tier: "STANDARD", period: "year", price: 359.88, vat: "EXCLUSIVE", priceInclVat: 435.45 });
+    expect(byCode("MEMBER_PREMIUM_YEARLY")).toMatchObject({ tier: "PREMIUM", period: "year", price: 479.88, vat: "EXCLUSIVE", priceInclVat: 580.65 });
     expect(data.tax).toEqual({ automatic: expect.any(Boolean), ratePercent: 21 });
 
     expect(data.featureMatrix).toHaveLength(14);

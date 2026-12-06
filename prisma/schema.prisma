@@ -63,6 +63,8 @@ enum EntitlementGrantKind {
   COMPLIMENTARY
   /// Keeps an existing supplier's access once supplier-plan enforcement is switched on.
   SUPPLIER_GRANDFATHERED
+  /// A Basic subscriber from before usage limits started: their Basic plan counts as Standard.
+  MEMBER_GRANDFATHERED
 }
 
 enum ConnectionStatus {

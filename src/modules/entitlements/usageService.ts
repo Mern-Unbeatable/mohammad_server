@@ -1,12 +1,13 @@
-import { EntitlementGrantKind, Role } from "@prisma/client";
+import { Role } from "@prisma/client";
 import { prisma } from "@/infrastructure/prisma";
-import { hasActiveGrant } from "./entitlementPolicy";
+import type { PlanTier } from "@/modules/user/subscriptions/planCatalogue";
 import { loadGrants, loadSubject } from "./entitlementService";
 import type { EntitlementSubject } from "./entitlementPolicy";
 import { getUsageConfig } from "./entitlementSettings";
 import { USAGE_METRIC_CATALOG, USAGE_METRICS, type UsageMetricKey } from "./usageCatalog";
 import {
   cappedTier,
+  capsAtOrAbove,
   evaluateUsage,
   usageLimitFor,
   usageWindow,
@@ -58,13 +59,12 @@ export const countUsage = (metric: UsageMetricKey, userId: string, window = usag
 /**
  * Tier whose caps apply to this principal, or null when none do. Reads the
  * subscription already on the subject; grants are loaded only when the
- * subject has a plan, since a complimentary grant exempts it.
+ * subject has a plan, since a grant can exempt it or lift its tier.
  */
 async function applicableTier(principal: Principal, subject: EntitlementSubject, now: Date) {
-  if (cappedTier(subject, false, now) === null) return null;
+  if (cappedTier(subject, now) === null) return null;
   await loadGrants(principal.id, subject);
-  const complimentary = hasActiveGrant(subject, EntitlementGrantKind.COMPLIMENTARY, now);
-  return cappedTier(subject, complimentary, now);
+  return cappedTier(subject, now);
 }
 
 /**
@@ -82,9 +82,9 @@ export async function decideUsage(
   if (!config.enforced || principal.role !== Role.USER) return { allowed: true };
 
   const resolved = subject ?? (await loadSubject(principal));
-  // Cheap pre-check on the stored plan so grants are only read when a cap exists.
-  const preTier = cappedTier(resolved, false, now);
-  if (preTier === null || usageLimitFor(config, preTier, metric) === null) return { allowed: true };
+  // Cheap pre-check on the stored plan so grants are only read when a cap could apply.
+  const preTier = cappedTier(resolved, now);
+  if (preTier === null || !capsAtOrAbove(config, preTier, metric)) return { allowed: true };
 
   const tier = await applicableTier(principal, resolved, now);
   if (tier === null) return { allowed: true };
@@ -99,7 +99,13 @@ export async function decideUsage(
 /** The principal's monthly allowances and usage, for the entitlements API. */
 export async function describeUsage(principal: Principal, subject?: EntitlementSubject, now = new Date()) {
   const config = await getUsageConfig();
-  const empty = { enforced: false, period: "month" as const, resetsAt: null as Date | null, metrics: [] };
+  const empty = {
+    enforced: false,
+    period: "month" as const,
+    tier: null as PlanTier | null,
+    resetsAt: null as Date | null,
+    metrics: [],
+  };
   if (!config.enforced || principal.role !== Role.USER) return empty;
 
   const resolved = subject ?? (await loadSubject(principal));
@@ -121,5 +127,5 @@ export async function describeUsage(principal: Principal, subject?: EntitlementS
       };
     }),
   );
-  return { enforced: true, period: "month" as const, resetsAt: window.resetsAt, metrics };
+  return { enforced: true, period: "month" as const, tier, resetsAt: window.resetsAt, metrics };
 }
