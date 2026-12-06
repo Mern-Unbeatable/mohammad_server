@@ -36,7 +36,7 @@ export const idOf = (ref: string | { id: string } | null | undefined) =>
 const unixToDate = (seconds: number | null | undefined) =>
   seconds ? new Date(seconds * 1000) : null;
 
-const isMissingResource = (err: unknown) =>
+export const isMissingResource = (err: unknown) =>
   (err as { code?: string } | null)?.code === "resource_missing";
 
 /** Plan sold by a Stripe subscription: its Price first, then our checkout metadata. */
@@ -172,11 +172,14 @@ async function linkedSubscriptionIsLive(row: Subscription) {
  * - Events about an older subscription never overwrite the current one.
  * - A second live subscription for the same account is recorded as a
  *   billing anomaly and left for an admin; the current link is kept.
+ * - The link is written only if it is still the one read here, so two
+ *   concurrent events for different subscriptions cannot both claim the row.
  */
 export async function applyStripeSubscription(
   stripeSub: Stripe.Subscription,
   options: { userId?: string } = {},
-) {
+  attempt = 0,
+): Promise<Subscription | null> {
   const customerId = idOf(stripeSub.customer);
   const match = await findLocalSubscription(stripeSub, customerId, options.userId);
   if (!match) {
@@ -268,8 +271,8 @@ export async function applyStripeSubscription(
       ? metadataFamily
       : local.productFamily);
 
-  return prisma.subscription.update({
-    where: { id: local.id },
+  const written = await prisma.subscription.updateMany({
+    where: { id: local.id, stripeSubscriptionId: local.stripeSubscriptionId },
     data: {
       plan:
         plan?.interval ??
@@ -293,6 +296,12 @@ export async function applyStripeSubscription(
       cancelAtPeriodEnd: isCancellationScheduled(stripeSub),
     },
   });
+  if (written.count === 0) {
+    // Another event re-linked the row meanwhile: re-evaluate against the new link.
+    if (attempt < 2) return applyStripeSubscription(stripeSub, options, attempt + 1);
+    throw new Error(`Subscription link for ${stripeSub.id} kept changing; retry the event`);
+  }
+  return prisma.subscription.findUnique({ where: { id: local.id } });
 }
 
 /** Re-read a subscription so a delayed event can never apply stale state. */

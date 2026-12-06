@@ -57,6 +57,7 @@ import {
   idOf,
   isCancellationScheduled,
   isLiveStripeStatus,
+  isMissingResource,
   planForStripeSubscription,
   releaseCheckoutReservation,
 } from "./stripeSync";
@@ -74,8 +75,14 @@ type SubscribeResult = {
 
 export type PlanSelection = { plan?: SubscriptionPlan; planCode?: string };
 
-/** How long a single in-flight Checkout reservation is held before it lapses. */
-const CHECKOUT_RESERVATION_MS = 30 * 60 * 1000;
+/**
+ * How long a single in-flight Checkout reservation is held before it lapses.
+ * The Stripe session is created with `expires_at` equal to the reservation
+ * expiry, so both end together. Stripe requires `expires_at` to be at least
+ * 30 minutes after it creates the session; the extra 2 minutes absorb request
+ * latency and clock drift so that minimum is always met.
+ */
+const CHECKOUT_RESERVATION_MS = 32 * 60 * 1000;
 
 /** Repeated identical plan-change requests inside this window reuse one Stripe update. */
 const PLAN_CHANGE_IDEMPOTENCY_MS = 10 * 60 * 1000;
@@ -294,6 +301,57 @@ async function assertNoRemoteLiveSubscription(
     : conflicts.planChangeRequired();
 }
 
+/** Plan a Checkout session was opened for (current or legacy metadata). */
+const checkoutPlanCode = (session: Stripe.Checkout.Session) =>
+  session.metadata?.planCode ??
+  (session.metadata?.plan === SubscriptionPlan.YEARLY ||
+  session.metadata?.plan === SubscriptionPlan.MONTHLY
+    ? LEGACY_PLAN_CODES[session.metadata.plan]
+    : undefined);
+
+/**
+ * Stripe's current view of a stored Checkout session, or null when this
+ * Stripe account does not know it (stale or rotated key). Any other error
+ * propagates: a session that cannot be checked may still be payable.
+ */
+async function retrieveCheckoutSession(stripe: Stripe, sessionId: string) {
+  try {
+    return (await stripe.checkout.sessions.retrieve(sessionId)) ?? null;
+  } catch (err) {
+    if (isMissingResource(err)) return null;
+    throw err;
+  }
+}
+
+/**
+ * Make sure a superseded Checkout session can no longer be paid. A local
+ * reservation lapsing proves nothing about Stripe, so the session is read
+ * and expired there. Returns false when it may still be open.
+ */
+async function closeCheckoutSession(
+  stripe: Stripe,
+  sessionId: string,
+  userId: string,
+  known?: Stripe.Checkout.Session | null,
+) {
+  try {
+    const session = known === undefined ? await retrieveCheckoutSession(stripe, sessionId) : known;
+    if (!session || session.status !== "open") return true;
+    await stripe.checkout.sessions.expire(sessionId);
+    return true;
+  } catch (err) {
+    // expire() also fails when the session completed in the meantime.
+    try {
+      const session = await retrieveCheckoutSession(stripe, sessionId);
+      if (!session || session.status !== "open") return true;
+    } catch {
+      // Still unverifiable; treated as open below.
+    }
+    logger.error({ userId, sessionId, err }, "Could not close a superseded Checkout session");
+    return false;
+  }
+}
+
 /** Body for clearing a scheduled cancellation on a Stripe subscription. */
 const clearScheduledCancellation = (
   stripeSub: Stripe.Subscription,
@@ -429,73 +487,76 @@ export const subscriptionsService = {
 
     const stripe = getStripe();
     const now = new Date();
+    const storedSessionId = current.stripeCheckoutSessionId;
+    const heldUntil = current.checkoutSessionExpiresAt;
+    const reservationLive = Boolean(heldUntil && heldUntil.getTime() > now.getTime());
 
-    // Reuse a still-open Checkout for the same plan; close one opened for another plan.
-    if (
-      current.stripeCheckoutSessionId &&
-      current.checkoutSessionExpiresAt &&
-      current.checkoutSessionExpiresAt.getTime() > now.getTime()
-    ) {
+    // A live reservation with no session stored yet: another request is creating it.
+    if (reservationLive && !storedSessionId) throw conflicts.checkoutInProgress();
+
+    // Within a live reservation, hand back its open Checkout when it sells the
+    // same plan; otherwise that reservation is taken over and its session closed.
+    let knownSession: Stripe.Checkout.Session | null | undefined;
+    if (reservationLive && storedSessionId) {
       try {
-        const existing = await stripe.checkout.sessions.retrieve(
-          current.stripeCheckoutSessionId,
-        );
-        const existingPlan =
-          existing.metadata?.planCode ??
-          (existing.metadata?.plan === SubscriptionPlan.YEARLY ||
-          existing.metadata?.plan === SubscriptionPlan.MONTHLY
-            ? LEGACY_PLAN_CODES[existing.metadata.plan]
-            : undefined);
-        if (existing.status === "open" && existing.url) {
-          if (existingPlan === plan.code) {
-            return {
-              subscription: serializeSubscription(current),
-              payment: {
-                required: true,
-                mode: "checkout",
-                checkoutUrl: existing.url,
-                sessionId: existing.id,
-              },
-            };
-          }
-          await stripe.checkout.sessions.expire(existing.id);
-        }
+        knownSession = await retrieveCheckoutSession(stripe, storedSessionId);
       } catch (err) {
-        // Unknown to this Stripe account (stale/rotated key) or already closed.
-        logger.warn(
-          { userId, sessionId: current.stripeCheckoutSessionId, err },
-          "Stored Checkout session not reusable — starting a new one",
-        );
+        logger.warn({ userId, sessionId: storedSessionId, err }, "Could not read the open Checkout session");
+        throw conflicts.checkoutInProgress();
       }
-      await prisma.subscription.updateMany({
-        where: { userId, stripeCheckoutSessionId: current.stripeCheckoutSessionId },
-        data: { checkoutSessionExpiresAt: null },
-      });
+      if (
+        knownSession?.status === "open" &&
+        knownSession.url &&
+        checkoutPlanCode(knownSession) === plan.code
+      ) {
+        return {
+          subscription: serializeSubscription(current),
+          payment: {
+            required: true,
+            mode: "checkout",
+            checkoutUrl: knownSession.url,
+            sessionId: knownSession.id,
+          },
+        };
+      }
     }
 
-    // Atomically reserve the checkout window. Only one concurrent request wins.
+    // Atomically claim the checkout window: compare-and-set on the state read
+    // above, so exactly one concurrent request wins. The stored session id is
+    // cleared while the new session is created; "live reservation, no session"
+    // tells other requests that a creation is in flight.
     const reservationExpiry = new Date(now.getTime() + CHECKOUT_RESERVATION_MS);
     const reserved = await prisma.subscription.updateMany({
       where: {
         userId,
-        OR: [
-          { checkoutSessionExpiresAt: null },
-          { checkoutSessionExpiresAt: { lte: now } },
-        ],
+        stripeCheckoutSessionId: storedSessionId,
+        OR: reservationLive
+          ? [{ checkoutSessionExpiresAt: heldUntil }]
+          : [{ checkoutSessionExpiresAt: null }, { checkoutSessionExpiresAt: { lte: now } }],
       },
-      data: { checkoutSessionExpiresAt: reservationExpiry },
+      data: { checkoutSessionExpiresAt: reservationExpiry, stripeCheckoutSessionId: null },
     });
     if (reserved.count === 0) throw conflicts.checkoutInProgress();
 
+    // Give the window back; the previous session id is restored so a session
+    // that could not be closed is retried on the next attempt.
     const release = () =>
       prisma.subscription.updateMany({
-        where: { userId, checkoutSessionExpiresAt: reservationExpiry },
-        data: { checkoutSessionExpiresAt: null },
+        where: { userId, checkoutSessionExpiresAt: reservationExpiry, stripeCheckoutSessionId: null },
+        data: { checkoutSessionExpiresAt: null, stripeCheckoutSessionId: storedSessionId },
       });
 
     let session: Stripe.Checkout.Session;
     let customerId: string;
     try {
+      // Never open a second payable Checkout next to one that may still be paid.
+      if (
+        storedSessionId &&
+        !(await closeCheckoutSession(stripe, storedSessionId, userId, knownSession))
+      ) {
+        throw conflicts.checkoutInProgress();
+      }
+
       customerId = await ensureStripeCustomer(userId);
       await assertNoRemoteLiveSubscription(stripe, customerId, userId, plan);
 
@@ -517,6 +578,7 @@ export const subscriptionsService = {
           metadata,
           subscription_data: { metadata },
           allow_promotion_codes: true,
+          expires_at: Math.ceil(reservationExpiry.getTime() / 1000),
           ...checkoutTaxOptions(true),
         },
         // Scope idempotency to this reservation and plan so transparent
@@ -536,10 +598,17 @@ export const subscriptionsService = {
     }
 
     // Intentionally not ACTIVE: only Stripe's confirmation changes access.
-    const refreshed = await prisma.subscription.update({
-      where: { userId },
+    const stored = await prisma.subscription.updateMany({
+      where: { userId, checkoutSessionExpiresAt: reservationExpiry, stripeCheckoutSessionId: null },
       data: { stripeCheckoutSessionId: session.id, stripeCustomerId: customerId },
     });
+    if (stored.count === 0) {
+      // The reservation was lost meanwhile; a session the account no longer
+      // tracks must not stay payable.
+      await closeCheckoutSession(stripe, session.id, userId, session);
+      throw conflicts.checkoutInProgress();
+    }
+    const refreshed = await loadSubscription(userId);
 
     return {
       subscription: serializeSubscription(refreshed),
