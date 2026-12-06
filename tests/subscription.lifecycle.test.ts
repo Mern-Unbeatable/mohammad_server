@@ -70,6 +70,23 @@ describe("deriveSubscriptionState", () => {
     const state = deriveSubscriptionState(sub);
     expect(state.status).toBe(SubscriptionStatus.PAST_DUE);
     expect(state.isActive).toBe(false);
+    expect(state.cancelAtPeriodEnd).toBe(false);
+  });
+
+  it("reports a cancellation Stripe has scheduled on a PAST_DUE plan", () => {
+    const sub = makeSub({
+      status: SubscriptionStatus.PAST_DUE,
+      plan: SubscriptionPlan.MONTHLY,
+      stripeSubscriptionId: "sub_123",
+      renewalDate: new Date(Date.now() + 5 * DAY),
+      cancelAtPeriodEnd: true,
+    });
+    const state = deriveSubscriptionState(sub);
+    expect(state).toMatchObject({
+      status: SubscriptionStatus.PAST_DUE,
+      isActive: false,
+      cancelAtPeriodEnd: true,
+    });
   });
 
   it("keeps a Stripe-managed ACTIVE plan active even past the stored renewal date", () => {

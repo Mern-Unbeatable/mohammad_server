@@ -92,14 +92,15 @@ export function deriveSubscriptionState(
 
   if (subscription.status === SubscriptionStatus.PAST_DUE) {
     // Renewal payment is overdue/unpaid. Premium access is restricted until
-    // the provider confirms the subscription is paid/active again.
+    // the provider confirms the subscription is paid/active again. Stripe can
+    // still hold a scheduled cancellation, which only the stored flag shows.
     return {
       status: SubscriptionStatus.PAST_DUE,
       trialDaysLeft: 0,
       trialDaysTotal,
       isActive: false,
       accessEndsAt: renewal,
-      cancelAtPeriodEnd: false,
+      cancelAtPeriodEnd: Boolean(subscription.cancelAtPeriodEnd),
     };
   }
 

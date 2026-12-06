@@ -134,6 +134,29 @@ describe("applyStripeSubscription", () => {
     expect(isActive()).toBe(false);
   });
 
+  it("stores a cancellation scheduled on a past-due subscription", async () => {
+    billing.subscription = paidRow();
+    await applyStripeSubscription(stripeSubscription({ status: "past_due", cancelAtPeriodEnd: true }));
+    expect(billing.subscription).toMatchObject({
+      status: SubscriptionStatus.PAST_DUE,
+      cancelAtPeriodEnd: true,
+    });
+    expect(deriveSubscriptionState(billing.subscription as never)).toMatchObject({
+      isActive: false,
+      cancelAtPeriodEnd: true,
+    });
+  });
+
+  it("clears the stored cancellation when it is undone in Stripe", async () => {
+    billing.subscription = paidRow({
+      status: SubscriptionStatus.PAST_DUE,
+      stripeStatus: "past_due",
+      cancelAtPeriodEnd: true,
+    });
+    await applyStripeSubscription(stripeSubscription({ status: "past_due" }));
+    expect(billing.subscription!.cancelAtPeriodEnd).toBe(false);
+  });
+
   it("restores access when the past-due invoice is paid", async () => {
     billing.subscription = paidRow({ status: SubscriptionStatus.PAST_DUE, stripeStatus: "past_due" });
     await applyStripeSubscription(stripeSubscription({ status: "active" }));

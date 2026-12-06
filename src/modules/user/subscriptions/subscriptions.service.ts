@@ -318,7 +318,11 @@ async function resumeSubscription(userId: string) {
   await syncLocalLifecycle(userId);
   const current = await loadSubscription(userId);
   const derived = deriveSubscriptionState(current);
-  if (!current.stripeSubscriptionId || !derived.cancelAtPeriodEnd) {
+  if (
+    !current.stripeSubscriptionId ||
+    !derived.cancelAtPeriodEnd ||
+    derived.status === SubscriptionStatus.PAST_DUE
+  ) {
     throw new ConflictError("There is no scheduled cancellation to undo", {
       code: "NOTHING_TO_RESUME",
     });
@@ -717,7 +721,7 @@ export const subscriptionsService = {
       throw new BadRequestError("There is no active subscription to cancel");
     }
 
-    if (derived.status === SubscriptionStatus.CANCELLED && derived.cancelAtPeriodEnd) {
+    if (derived.cancelAtPeriodEnd) {
       return serializeSubscription(current);
     }
 

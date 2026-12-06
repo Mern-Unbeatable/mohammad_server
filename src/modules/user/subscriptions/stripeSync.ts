@@ -290,6 +290,7 @@ export async function applyStripeSubscription(
       stripeSubscriptionId: stripeSub.id,
       stripePriceId: item?.price?.id ?? local.stripePriceId,
       stripeStatus: stripeSub.status,
+      cancelAtPeriodEnd: isCancellationScheduled(stripeSub),
     },
   });
 }

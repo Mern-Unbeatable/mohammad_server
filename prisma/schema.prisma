@@ -378,6 +378,8 @@ model Subscription {
   planCode                String?
   /// Raw Stripe status of the linked subscription (active, past_due, canceled, …).
   stripeStatus            String?
+  /// Stripe has a cancellation scheduled (cancel_at_period_end / cancel_at) on the linked subscription.
+  cancelAtPeriodEnd       Boolean            @default(false)
   createdAt               DateTime           @default(now())
   updatedAt               DateTime           @updatedAt
 

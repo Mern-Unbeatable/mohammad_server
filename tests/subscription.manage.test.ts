@@ -215,6 +215,60 @@ describe("cancel()", () => {
     expect(deriveSubscriptionState(billing.subscription as never).isActive).toBe(true);
   });
 
+  describe("past due", () => {
+    const pastDueRow = () =>
+      paidRow({ status: SubscriptionStatus.PAST_DUE, stripeStatus: "past_due" });
+
+    it("schedules the cancellation and reports it while access stays withheld", async () => {
+      billing.subscription = pastDueRow();
+      putStripeSubscription(stripeSubscription({ status: "past_due" }));
+
+      const subscription = await subscriptionsService.cancel("u1");
+
+      expect(updateParams(0)[1]).toEqual({ cancel_at_period_end: true });
+      expect(subscription).toMatchObject({
+        status: SubscriptionStatus.PAST_DUE,
+        isActive: false,
+        cancelAtPeriodEnd: true,
+      });
+      expect(billing.subscription!.cancelAtPeriodEnd).toBe(true);
+    });
+
+    it("keeps reporting the scheduled cancellation on later reads", async () => {
+      billing.subscription = pastDueRow();
+      putStripeSubscription(stripeSubscription({ status: "past_due" }));
+      await subscriptionsService.cancel("u1");
+
+      const reloaded = await subscriptionsService.getMine("u1");
+
+      expect(reloaded).toMatchObject({ status: SubscriptionStatus.PAST_DUE, cancelAtPeriodEnd: true });
+    });
+
+    it("does not call Stripe again for an already scheduled cancellation", async () => {
+      billing.subscription = pastDueRow();
+      putStripeSubscription(stripeSubscription({ status: "past_due" }));
+      await subscriptionsService.cancel("u1");
+
+      const again = await subscriptionsService.cancel("u1");
+
+      expect(stripeMock.subscriptions.update).toHaveBeenCalledTimes(1);
+      expect(again.cancelAtPeriodEnd).toBe(true);
+    });
+
+    it("keeps the existing past-due rules for resume, subscribe and change-plan", async () => {
+      billing.subscription = pastDueRow();
+      putStripeSubscription(stripeSubscription({ status: "past_due" }));
+      await subscriptionsService.cancel("u1");
+
+      expect(await errorCode(subscriptionsService.resume("u1")))
+        .toEqual({ status: 409, code: "NOTHING_TO_RESUME" });
+      expect(await errorCode(subscriptionsService.changePlan("u1", "MEMBER_YEARLY")))
+        .toEqual({ status: 409, code: "PAYMENT_METHOD_UPDATE_REQUIRED" });
+      expect(await errorCode(subscriptionsService.subscribe("u1", { planCode: "MEMBER_MONTHLY" })))
+        .toEqual({ status: 409, code: "PAYMENT_METHOD_UPDATE_REQUIRED" });
+    });
+  });
+
   it("ends a local trial immediately without calling Stripe", async () => {
     resetBilling();
     const subscription = await subscriptionsService.cancel("u1");
