@@ -5,6 +5,7 @@ import { routes as dashboardRoutes } from "./dashboard";
 import { routes as statisticsRoutes } from "./statistics";
 import { routes as settingsRoutes } from "./settings";
 import { routes as messagesRoutes } from "./messages";
+import { routes as subscriptionsRoutes } from "./subscriptions";
 import { adminPaymentsRoutes } from "@/modules/payments";
 
 const router = Router();
@@ -17,6 +18,7 @@ router.use("/statistics", statisticsRoutes);
 router.use("/settings", settingsRoutes);
 router.use("/messages", messagesRoutes);
 router.use("/payments", adminPaymentsRoutes);
+router.use("/subscriptions", subscriptionsRoutes);
 
 export const adminRoutes = router;
 export { adminRoutes as routes };

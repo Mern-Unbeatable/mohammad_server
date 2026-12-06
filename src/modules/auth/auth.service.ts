@@ -1,5 +1,11 @@
 import crypto from "node:crypto";
-import { ProfileType, Role, SubscriptionStatus } from "@prisma/client";
+import {
+  ProfileType,
+  Role,
+  SubscriptionProductFamily,
+  SubscriptionStatus,
+} from "@prisma/client";
+import { DEFAULT_TRIAL_DAYS } from "@/modules/user/subscriptions/subscriptionLifecycle";
 import { prisma } from "@/infrastructure/prisma";
 import {
   BadRequestError,
@@ -136,9 +142,13 @@ export const authService = {
           create: {
             plan: "FREE",
             status: SubscriptionStatus.TRIAL,
+            productFamily:
+              role === Role.SUPPLIER
+                ? SubscriptionProductFamily.SUPPLIER
+                : SubscriptionProductFamily.MEMBER,
             startDate: new Date(),
-            trialDaysLeft: 90,
-            trialDaysTotal: 90,
+            trialDaysLeft: DEFAULT_TRIAL_DAYS,
+            trialDaysTotal: DEFAULT_TRIAL_DAYS,
           },
         },
       },

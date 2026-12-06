@@ -6,11 +6,13 @@ import { verifyMailer } from "@/infrastructure/mailer";
 import { closeRealtime, initRealtime } from "@/realtime/socket";
 import { advertisementsService } from "@/modules/supplier/advertisements/advertisements.service";
 import { surplusService } from "@/modules/user/surplus";
+import { assertBillingConfiguration } from "@/modules/user/subscriptions/stripeClient";
 
 /** How often expired advertisements / surplus listings are swept to EXPIRED. */
 const AD_EXPIRY_SWEEP_MS = 60 * 60 * 1000;
 
 const bootstrap = async (): Promise<void> => {
+  assertBillingConfiguration();
   await connectDatabase();
 
   const app = createApp();

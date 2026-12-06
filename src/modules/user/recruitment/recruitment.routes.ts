@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { authenticate } from "@/middleware/authenticate";
-import { requireEntitlement } from "@/middleware/requireEntitlement";
 import { uploadRateLimiter } from "@/middleware/rateLimit";
 import { validate } from "@/middleware/validate";
+import { FEATURES, requireFeature } from "@/modules/entitlements";
 import { cvUpload } from "@/shared/cv/cvStorage";
 import { recruitmentController } from "./recruitment.controller";
 import {
@@ -16,45 +16,57 @@ import {
 
 const router = Router();
 
-router.use(authenticate, requireEntitlement);
+const browse = requireFeature(FEATURES.RECRUITMENT_BROWSE);
+const apply = requireFeature(FEATURES.RECRUITMENT_APPLY);
+const post = requireFeature(FEATURES.RECRUITMENT_POST);
+
+router.use(authenticate);
 
 router.get(
   "/",
+  browse,
   validate({ query: jobListQuerySchema }),
   recruitmentController.list,
 );
 router.post(
   "/",
+  post,
   validate({ body: createJobSchema }),
   recruitmentController.create,
 );
 // Must be registered before `/:id` so "applications" is not captured as an id.
 router.get(
   "/applications/me",
+  apply,
   validate({ query: myApplicationsQuerySchema }),
   recruitmentController.listMyApplications,
 );
 router.get(
   "/applications/new-count",
+  post,
   recruitmentController.newApplicationCounts,
 );
 router.get(
   "/:id",
+  browse,
   validate({ params: jobIdParamSchema }),
   recruitmentController.getById,
 );
 router.patch(
   "/:id",
+  post,
   validate({ params: jobIdParamSchema, body: updateJobSchema }),
   recruitmentController.update,
 );
 router.delete(
   "/:id",
+  post,
   validate({ params: jobIdParamSchema }),
   recruitmentController.remove,
 );
 router.post(
   "/:id/apply",
+  apply,
   uploadRateLimiter,
   validate({ params: jobIdParamSchema }),
   ...cvUpload.single("cv"),
@@ -63,11 +75,13 @@ router.post(
 );
 router.delete(
   "/:id/apply",
+  apply,
   validate({ params: jobIdParamSchema }),
   recruitmentController.withdraw,
 );
 router.get(
   "/:id/applications",
+  post,
   validate({ params: jobIdParamSchema }),
   recruitmentController.listApplications,
 );

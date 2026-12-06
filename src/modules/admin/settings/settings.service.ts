@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/infrastructure/prisma";
 import { BadRequestError, NotFoundError } from "@/shared/errors/AppError";
+import { isBillingSettingKey } from "@/modules/entitlements/entitlementSettings";
 import {
   DEFAULT_AD_DURATION_DAYS,
   PRICING_CURRENCY,
@@ -65,6 +66,12 @@ export const settingsService = {
   },
 
   async upsertSetting(key: string, input: unknown) {
+    if (isBillingSettingKey(key)) {
+      throw new BadRequestError(
+        "Billing settings are managed through /admin/subscriptions",
+        { code: "RESERVED_SETTING_KEY" },
+      );
+    }
     const value = await toStoredValue(key, input);
     const setting = await prisma.appSetting.upsert({
       where: { key },

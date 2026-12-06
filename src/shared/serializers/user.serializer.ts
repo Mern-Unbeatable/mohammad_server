@@ -1,5 +1,6 @@
 import { Prisma, Profile, Subscription, User } from "@prisma/client";
 import { deriveSubscriptionState } from "@/modules/user/subscriptions/subscriptionLifecycle";
+import { planForSubscription } from "@/modules/user/subscriptions/planCatalogue";
 import { resolveProfileLocation } from "@/shared/utils/location";
 
 type UserWithRelations = User & {
@@ -50,8 +51,13 @@ export const serializeSubscription = (subscription: Subscription) => {
     Boolean(checkoutExpiresAt && checkoutExpiresAt.getTime() > Date.now()) &&
     derived.status !== "ACTIVE";
 
+  const plan = planForSubscription(subscription);
+
   return {
     plan: subscription.plan,
+    planCode: plan?.code ?? null,
+    productFamily: subscription.productFamily,
+    tier: plan?.tier ?? null,
     status: derived.status,
     amount: subscription.amount / 100,
     billingCycle: subscription.billingCycle,

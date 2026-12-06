@@ -1,9 +1,12 @@
 import Stripe from "stripe";
 import { env } from "@/config/env";
+import { logger } from "@/config/logger";
 import { BadRequestError } from "@/shared/errors/AppError";
+import { SUBSCRIPTION_PLANS, type PlanDefinition } from "./planCatalogue";
 
 let stripeClient: Stripe | null = null;
 
+/** The individual membership (and ad checkout) needs the key plus both member prices. */
 export function isPaymentConfigured(): boolean {
   return Boolean(
     env.stripe.secretKey && env.stripe.priceMonthly && env.stripe.priceYearly,
@@ -22,15 +25,60 @@ export function getStripe(): Stripe {
   return stripeClient;
 }
 
-export function getStripePriceId(plan: "MONTHLY" | "YEARLY"): string {
-  const priceId =
-    plan === "YEARLY" ? env.stripe.priceYearly : env.stripe.priceMonthly;
+/** Stripe Price ID configured for a catalogue plan, or null when unset. */
+export function planPriceId(plan: PlanDefinition): string | null {
+  return env.stripe.priceIds[plan.priceEnvKey] ?? null;
+}
+
+export function getPlanPriceId(plan: PlanDefinition): string {
+  const priceId = planPriceId(plan);
   if (!priceId) {
     throw new BadRequestError(
-      `Stripe price ID missing for ${plan}. Set STRIPE_PRICE_${plan}.`,
+      `Stripe price ID missing for ${plan.code}. Set ${plan.priceEnvKey}.`,
     );
   }
   return priceId;
+}
+
+/** Catalogue plan that sells a given Stripe Price, if any. */
+export function planForStripePriceId(
+  priceId: string | null | undefined,
+): PlanDefinition | null {
+  if (!priceId) return null;
+  return SUBSCRIPTION_PLANS.find((plan) => planPriceId(plan) === priceId) ?? null;
+}
+
+/**
+ * Fail fast on billing configuration that would silently break payments in
+ * production. Called once at boot; never logs secret values.
+ */
+export function assertBillingConfiguration(): void {
+  if (!env.stripe.secretKey) return;
+
+  if (env.isProduction && !env.stripe.webhookSecret) {
+    throw new Error(
+      "STRIPE_WEBHOOK_SECRET must be set in production when STRIPE_SECRET_KEY is configured.",
+    );
+  }
+  if (env.isProduction && env.stripe.secretKey.startsWith("sk_test_")) {
+    logger.warn("Stripe is using a test-mode secret key in production.");
+  }
+
+  const priceIds = new Map<string, string>();
+  for (const plan of SUBSCRIPTION_PLANS) {
+    const priceId = planPriceId(plan);
+    if (!priceId) continue;
+    if (!priceId.startsWith("price_")) {
+      logger.warn(`${plan.priceEnvKey} does not look like a Stripe Price ID.`);
+    }
+    const clash = priceIds.get(priceId);
+    if (clash) {
+      throw new Error(
+        `${plan.priceEnvKey} and ${clash} point at the same Stripe Price; each plan needs its own Price.`,
+      );
+    }
+    priceIds.set(priceId, plan.priceEnvKey);
+  }
 }
 
 type CheckoutTaxOptions = Pick<
@@ -60,13 +108,4 @@ export function checkoutTaxOptions(hasCustomer: boolean): CheckoutTaxOptions {
       ? { customer_update: { address: "auto", name: "auto" } }
       : {}),
   };
-}
-
-export function planFromStripePriceId(
-  priceId: string | null | undefined,
-): "MONTHLY" | "YEARLY" | null {
-  if (!priceId) return null;
-  if (priceId === env.stripe.priceYearly) return "YEARLY";
-  if (priceId === env.stripe.priceMonthly) return "MONTHLY";
-  return null;
 }
