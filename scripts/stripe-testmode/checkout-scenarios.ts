@@ -111,7 +111,7 @@ async function probe() {
       const s = await stripe.checkout.sessions.create({
         mode: "subscription",
         customer,
-        line_items: [{ price: process.env.STRIPE_PRICE_MONTHLY!, quantity: 1 }],
+        line_items: [{ price: process.env.STRIPE_PRICE_MEMBER_BASIC_MONTHLY!, quantity: 1 }],
         success_url: "http://localhost:5173/probe",
         expires_at: Math.floor(Date.now() / 1000 + minutes * 60),
       });

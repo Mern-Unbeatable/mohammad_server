@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EntitlementGrantKind, Role, SubscriptionPlan, SubscriptionStatus } from "@prisma/client";
 
 vi.hoisted(() => {
-  process.env.STRIPE_PRICE_MONTHLY = "price_m";
-  process.env.STRIPE_PRICE_YEARLY = "price_y";
+  process.env.STRIPE_PRICE_MEMBER_BASIC_MONTHLY = "price_m";
+  process.env.STRIPE_PRICE_MEMBER_BASIC_YEARLY = "price_y";
   process.env.STRIPE_PRICE_MEMBER_STANDARD_MONTHLY = "price_std";
   process.env.STRIPE_PRICE_MEMBER_PREMIUM_MONTHLY = "price_prem";
   process.env.STRIPE_PRICE_MEMBER_STANDARD_YEARLY = "price_std_y";

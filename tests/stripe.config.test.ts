@@ -27,7 +27,7 @@ beforeEach(() => {
   envMock.isProduction = true;
   envMock.stripe.secretKey = "sk_live_x";
   envMock.stripe.webhookSecret = "whsec_x";
-  envMock.stripe.priceIds = { STRIPE_PRICE_MONTHLY: "price_m", STRIPE_PRICE_YEARLY: "price_y" };
+  envMock.stripe.priceIds = { STRIPE_PRICE_MEMBER_BASIC_MONTHLY: "price_m", STRIPE_PRICE_MEMBER_BASIC_YEARLY: "price_y" };
 });
 
 describe("assertBillingConfiguration", () => {

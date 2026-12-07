@@ -29,7 +29,7 @@ async function main() {
   const { subscriptionsService } = await import("@/modules/user/subscriptions/subscriptions.service");
   const { ensureStripeCustomer } = await import("@/modules/user/subscriptions/subscriptions.service");
   const stripe = getStripe();
-  const priceMonthly = process.env.STRIPE_PRICE_MONTHLY!;
+  const priceMonthly = process.env.STRIPE_PRICE_MEMBER_BASIC_MONTHLY!;
   const startedAt = Math.floor(Date.now() / 1000) - 5;
 
   const userOf = (email: string) => prisma.user.findUniqueOrThrow({ where: { email } });

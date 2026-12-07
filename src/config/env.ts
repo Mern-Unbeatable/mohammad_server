@@ -132,8 +132,8 @@ export const env = {
     secretKey: optional("STRIPE_SECRET_KEY", ""),
     publishableKey: optional("STRIPE_PUBLISHABLE_KEY", ""),
     webhookSecret: optional("STRIPE_WEBHOOK_SECRET", ""),
-    priceMonthly: optional("STRIPE_PRICE_MONTHLY", ""),
-    priceYearly: optional("STRIPE_PRICE_YEARLY", ""),
+    priceMonthly: optional("STRIPE_PRICE_MEMBER_BASIC_MONTHLY", ""),
+    priceYearly: optional("STRIPE_PRICE_MEMBER_BASIC_YEARLY", ""),
     /** Price IDs for every catalogue plan, looked up by each plan's `priceEnvKey`. */
     priceIds: stripePriceIds(),
     /** Stripe Tax on Checkout (VAT line, billing address, business VAT number). Needs Stripe Tax set up on the account. */

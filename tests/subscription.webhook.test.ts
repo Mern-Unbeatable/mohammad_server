@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.hoisted(() => {
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
   process.env.STRIPE_SECRET_KEY = "sk_test";
-  process.env.STRIPE_PRICE_MONTHLY = "price_m";
-  process.env.STRIPE_PRICE_YEARLY = "price_y";
+  process.env.STRIPE_PRICE_MEMBER_BASIC_MONTHLY = "price_m";
+  process.env.STRIPE_PRICE_MEMBER_BASIC_YEARLY = "price_y";
 });
 
 const { prismaMock, stripeMock, event } = vi.hoisted(() => {

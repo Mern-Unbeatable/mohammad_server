@@ -78,7 +78,7 @@ export const SUBSCRIPTION_PLANS: readonly PlanDefinition[] = [
     label: "Monthly",
     price: MEMBER_MONTHLY_PRICES.BASIC,
     vat: "EXCLUSIVE",
-    priceEnvKey: "STRIPE_PRICE_MONTHLY",
+    priceEnvKey: "STRIPE_PRICE_MEMBER_BASIC_MONTHLY",
   },
   {
     ...yearly,
@@ -89,7 +89,7 @@ export const SUBSCRIPTION_PLANS: readonly PlanDefinition[] = [
     label: "Yearly",
     price: yearlyPriceFor("BASIC"),
     vat: "EXCLUSIVE",
-    priceEnvKey: "STRIPE_PRICE_YEARLY",
+    priceEnvKey: "STRIPE_PRICE_MEMBER_BASIC_YEARLY",
   },
   {
     ...monthly,

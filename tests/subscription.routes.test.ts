@@ -4,8 +4,8 @@ import { startTestApp, tokenFor } from "./helpers/httpApp";
 
 vi.hoisted(() => {
   process.env.STRIPE_SECRET_KEY = "sk_test";
-  process.env.STRIPE_PRICE_MONTHLY = "price_m";
-  process.env.STRIPE_PRICE_YEARLY = "price_y";
+  process.env.STRIPE_PRICE_MEMBER_BASIC_MONTHLY = "price_m";
+  process.env.STRIPE_PRICE_MEMBER_BASIC_YEARLY = "price_y";
   // Tier plans stay unconfigured whatever the local .env holds (dotenv never overrides a set variable).
   for (const tier of ["STANDARD", "PREMIUM"]) {
     for (const interval of ["MONTHLY", "YEARLY"]) process.env[`STRIPE_PRICE_MEMBER_${tier}_${interval}`] = "";
@@ -179,7 +179,7 @@ describe("admin billing routes", () => {
     expect(data.find((p: { code: string }) => p.code === "MEMBER_MONTHLY")).toMatchObject({
       stripePriceConfigured: true,
       enabled: true,
-      priceEnvKey: "STRIPE_PRICE_MONTHLY",
+      priceEnvKey: "STRIPE_PRICE_MEMBER_BASIC_MONTHLY",
     });
     expect(JSON.stringify(data)).not.toContain("price_m");
   });
