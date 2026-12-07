@@ -35,6 +35,14 @@ const optionalAny = (keys: string[], fallback: string): string => {
   return fallback;
 };
 
+/** Every non-empty `STRIPE_PRICE_*` variable, keyed by its full name. */
+const stripePriceIds = (): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(process.env)
+      .filter(([key, value]) => key.startsWith("STRIPE_PRICE_") && value?.trim())
+      .map(([key, value]) => [key, value!.trim()]),
+  );
+
 const nodeEnv = optional("NODE_ENV", "development");
 const clientUrl = optional("CLIENT_URL", "http://localhost:5173");
 const smtpPort = toNumber(optional("SMTP_PORT", "587"), "SMTP_PORT");
@@ -124,8 +132,10 @@ export const env = {
     secretKey: optional("STRIPE_SECRET_KEY", ""),
     publishableKey: optional("STRIPE_PUBLISHABLE_KEY", ""),
     webhookSecret: optional("STRIPE_WEBHOOK_SECRET", ""),
-    priceMonthly: optional("STRIPE_PRICE_MONTHLY", ""),
-    priceYearly: optional("STRIPE_PRICE_YEARLY", ""),
+    priceMonthly: optional("STRIPE_PRICE_MEMBER_BASIC_MONTHLY", ""),
+    priceYearly: optional("STRIPE_PRICE_MEMBER_BASIC_YEARLY", ""),
+    /** Price IDs for every catalogue plan, looked up by each plan's `priceEnvKey`. */
+    priceIds: stripePriceIds(),
     /** Stripe Tax on Checkout (VAT line, billing address, business VAT number). Needs Stripe Tax set up on the account. */
     automaticTax:
       optional("STRIPE_AUTOMATIC_TAX", "true").toLowerCase() !== "false",

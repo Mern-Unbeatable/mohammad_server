@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authenticate } from "@/middleware/authenticate";
-import { requireEntitlement } from "@/middleware/requireEntitlement";
+import { FEATURES, requireFeature } from "@/modules/entitlements";
 import { validate } from "@/middleware/validate";
 import { contactsController } from "./contacts.controller";
 import {
@@ -11,7 +11,7 @@ import {
 
 const router = Router();
 
-router.use(authenticate, requireEntitlement);
+router.use(authenticate, requireFeature(FEATURES.CONTACTS_MANAGE));
 
 router.get(
   "/",

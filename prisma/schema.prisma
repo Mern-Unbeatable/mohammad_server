@@ -49,6 +49,24 @@ enum SubscriptionStatus {
   EXPIRED
 }
 
+/// Which recurring product a subscription belongs to: individual membership or supplier plan.
+enum SubscriptionProductFamily {
+  MEMBER
+  SUPPLIER
+}
+
+/// Access granted outside Stripe billing; always admin-issued and revocable.
+enum EntitlementGrantKind {
+  /// Free access for verified professionals to the features listed in the entitlement policy.
+  PROFESSIONAL_FREE
+  /// Full member (or supplier) access without a paid plan.
+  COMPLIMENTARY
+  /// Keeps an existing supplier's access once supplier-plan enforcement is switched on.
+  SUPPLIER_GRANDFATHERED
+  /// A Basic subscriber from before usage limits started: their Basic plan counts as Standard.
+  MEMBER_GRANDFATHERED
+}
+
 enum ConnectionStatus {
   PENDING
   ACCEPTED
@@ -279,6 +297,7 @@ model User {
   profile      Profile?
   subscription Subscription?
   payments     Payment[]
+  entitlementGrants EntitlementGrant[]
 
   refreshTokens       RefreshToken[]
   passwordResetTokens PasswordResetToken[]
@@ -356,12 +375,56 @@ model Subscription {
   stripeCheckoutSessionId String?
   /// Reservation window for an in-flight Checkout session; prevents duplicate checkouts.
   checkoutSessionExpiresAt DateTime?
+  productFamily           SubscriptionProductFamily @default(MEMBER)
+  /// Plan catalogue code (planCatalogue.ts). Null on rows created before plan codes existed.
+  planCode                String?
+  /// Raw Stripe status of the linked subscription (active, past_due, canceled, …).
+  stripeStatus            String?
+  /// Stripe has a cancellation scheduled (cancel_at_period_end / cancel_at) on the linked subscription.
+  cancelAtPeriodEnd       Boolean            @default(false)
   createdAt               DateTime           @default(now())
   updatedAt               DateTime           @updatedAt
 
   @@index([plan])
   @@index([status])
   @@index([stripeCustomerId])
+  @@index([productFamily, status])
+}
+
+model EntitlementGrant {
+  id           String               @id @default(uuid())
+  userId       String
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind         EntitlementGrantKind
+  reason       String
+  startsAt     DateTime             @default(now())
+  /// Null = no end date.
+  expiresAt    DateTime?
+  /// Admin who issued the grant; plain id so the record survives account deletion.
+  grantedById  String?
+  revokedAt    DateTime?
+  revokedById  String?
+  revokeReason String?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  @@index([userId, kind])
+  @@index([kind, revokedAt])
+}
+
+/// Append-only trail of billing-relevant admin actions and webhook anomalies.
+model BillingAuditLog {
+  id        String   @id @default(uuid())
+  /// Acting admin; null for system / webhook entries.
+  actorId   String?
+  /// Account the entry is about.
+  userId    String?
+  action    String
+  details   Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
 }
 
 /// Payment history: one row per Stripe invoice, or per invoiceless one-time
@@ -408,9 +471,12 @@ model StripeWebhookEvent {
   lastError       String?
   stripeCreatedAt DateTime?
   receivedAt      DateTime @default(now())
+  /// Start of the latest processing attempt; lets a crashed attempt be reclaimed.
+  lastAttemptAt   DateTime?
   processedAt     DateTime?
 
   @@index([eventType])
+  @@index([processingStatus])
 }
 
 model RefreshToken {

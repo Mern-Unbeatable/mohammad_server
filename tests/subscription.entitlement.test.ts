@@ -1,60 +1,41 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { Role, SubscriptionPlan, SubscriptionStatus } from "@prisma/client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { EntitlementGrantKind, ProfileType, Role, SubscriptionStatus } from "@prisma/client";
 
-const { prismaMock } = vi.hoisted(() => ({
-  prismaMock: {
-    subscription: { findUnique: vi.fn() },
-  },
-}));
-
-vi.mock("@/infrastructure/prisma", () => ({
-  prisma: prismaMock,
+vi.mock("@/infrastructure/prisma", async () => ({
+  prisma: (await import("./helpers/billingMocks")).prismaMock,
   onNotificationsCreated: vi.fn(),
 }));
 
-import { requireEntitlement } from "@/middleware/requireEntitlement";
+import { billing, DAY, paidRow, prismaMock, resetBilling, subscriptionRow } from "./helpers/billingMocks";
+import { FEATURES, requireFeature } from "@/modules/entitlements";
+import { invalidateBillingSettings } from "@/modules/entitlements/entitlementSettings";
 import { AppError } from "@/shared/errors/AppError";
 
-const DAY = 86_400_000;
+const feedGate = requireFeature(FEATURES.FEED_READ);
 
-const runGate = async (user: { id: string; role: Role } | undefined, sub?: unknown) => {
-  prismaMock.subscription.findUnique.mockResolvedValue(sub ?? null);
-  const req = { user } as never;
+const runGate = async (user: { id: string; role: Role } | undefined, gate = feedGate, req = { user }) => {
   const next = vi.fn();
-  await requireEntitlement(req, {} as never, next);
+  await gate(req as never, {} as never, next);
   return next;
 };
 
-const baseSub = (overrides: Record<string, unknown>) => ({
-  id: "s1",
-  userId: "u1",
-  plan: SubscriptionPlan.MONTHLY,
-  status: SubscriptionStatus.ACTIVE,
-  amount: 1999,
-  billingCycle: "Monthly",
-  startDate: new Date(Date.now() - DAY),
-  renewalDate: new Date(Date.now() + 10 * DAY),
-  nextPayment: null,
-  paymentMethod: "Stripe",
-  trialDaysLeft: 0,
-  trialDaysTotal: 90,
-  stripeCustomerId: "cus_1",
-  stripeSubscriptionId: "sub_1",
-  stripePriceId: "price_1",
-  stripeCheckoutSessionId: null,
-  checkoutSessionExpiresAt: null,
-  createdAt: new Date(),
-  updatedAt: new Date(),
-  ...overrides,
+const denial = (next: ReturnType<typeof vi.fn>) => {
+  const err = next.mock.calls[0][0] as AppError;
+  expect(err).toBeInstanceOf(AppError);
+  return { status: err.statusCode, details: err.details, message: err.message };
+};
+
+const member = { id: "u1", role: Role.USER };
+const supplier = { id: "u1", role: Role.SUPPLIER };
+
+beforeEach(() => {
+  resetBilling();
+  invalidateBillingSettings();
 });
 
-afterEach(() => vi.clearAllMocks());
-
-describe("requireEntitlement", () => {
+describe("requireFeature", () => {
   it("rejects unauthenticated requests", async () => {
-    const next = await runGate(undefined);
-    expect(next.mock.calls[0][0]).toBeInstanceOf(AppError);
-    expect(next.mock.calls[0][0].statusCode).toBe(401);
+    expect(denial(await runGate(undefined)).status).toBe(401);
   });
 
   it("lets ADMIN through without reading a subscription", async () => {
@@ -63,61 +44,81 @@ describe("requireEntitlement", () => {
     expect(prismaMock.subscription.findUnique).not.toHaveBeenCalled();
   });
 
-  it("lets SUPPLIER through without reading a subscription", async () => {
-    const next = await runGate({ id: "sup1", role: Role.SUPPLIER });
-    expect(next).toHaveBeenCalledWith();
-    expect(prismaMock.subscription.findUnique).not.toHaveBeenCalled();
+  it("lets a SUPPLIER through while supplier plans are not enforced", async () => {
+    billing.subscription = null;
+    expect(await runGate(supplier)).toHaveBeenCalledWith();
   });
 
-  it("allows a USER on an unexpired trial", async () => {
-    const next = await runGate(
-      { id: "u1", role: Role.USER },
-      baseSub({
-        status: SubscriptionStatus.TRIAL,
-        plan: SubscriptionPlan.FREE,
-        startDate: new Date(Date.now() - 5 * DAY),
-        stripeSubscriptionId: null,
-      }),
-    );
-    expect(next).toHaveBeenCalledWith();
+  it("allows a USER on an unexpired trial without loading grants", async () => {
+    expect(await runGate(member)).toHaveBeenCalledWith();
+    expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
   });
 
-  it("allows a USER with an ACTIVE paid plan", async () => {
-    const next = await runGate(
-      { id: "u1", role: Role.USER },
-      baseSub({ status: SubscriptionStatus.ACTIVE }),
-    );
-    expect(next).toHaveBeenCalledWith();
+  it("allows a USER with an active paid plan", async () => {
+    billing.subscription = paidRow();
+    expect(await runGate(member)).toHaveBeenCalledWith();
   });
 
-  it("blocks a USER whose trial has expired", async () => {
-    const next = await runGate(
-      { id: "u1", role: Role.USER },
-      baseSub({
-        status: SubscriptionStatus.TRIAL,
-        plan: SubscriptionPlan.FREE,
-        startDate: new Date(Date.now() - 200 * DAY),
-        stripeSubscriptionId: null,
-      }),
-    );
-    const err = next.mock.calls[0][0];
-    expect(err).toBeInstanceOf(AppError);
-    expect(err.statusCode).toBe(403);
-    expect(err.details).toMatchObject({ code: "SUBSCRIPTION_REQUIRED" });
+  it("blocks an expired trial with the unchanged SUBSCRIPTION_REQUIRED contract", async () => {
+    billing.subscription = subscriptionRow({ startDate: new Date(Date.now() - 200 * DAY) });
+    expect(denial(await runGate(member))).toEqual({
+      status: 403,
+      message: "An active subscription is required to access this feature",
+      details: { code: "SUBSCRIPTION_REQUIRED", feature: "feed.read" },
+    });
   });
 
-  it("blocks a USER who is PAST_DUE", async () => {
-    const next = await runGate(
-      { id: "u1", role: Role.USER },
-      baseSub({ status: SubscriptionStatus.PAST_DUE }),
-    );
-    const err = next.mock.calls[0][0];
-    expect(err.statusCode).toBe(403);
+  it("blocks a PAST_DUE USER", async () => {
+    billing.subscription = paidRow({ status: SubscriptionStatus.PAST_DUE });
+    expect(denial(await runGate(member)).status).toBe(403);
   });
 
   it("blocks a USER with no subscription row", async () => {
-    const next = await runGate({ id: "u1", role: Role.USER }, null);
-    const err = next.mock.calls[0][0];
-    expect(err.statusCode).toBe(403);
+    billing.subscription = null;
+    expect(denial(await runGate(member)).status).toBe(403);
+  });
+
+  it("loads grants only after a denial and honours a complimentary grant", async () => {
+    billing.subscription = null;
+    billing.grants = [
+      { kind: EntitlementGrantKind.COMPLIMENTARY, startsAt: new Date(Date.now() - DAY), expiresAt: null, revokedAt: null },
+    ];
+    expect(await runGate(member)).toHaveBeenCalledWith();
+    expect(prismaMock.user.findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a client-chosen PROFESSIONAL profile without a grant", async () => {
+    billing.subscription = null;
+    billing.user.profileType = ProfileType.PROFESSIONAL;
+    billing.settings.set("subscription_entitlement_policy", { professionalFreeFeatures: ["feed.read"] });
+    expect(denial(await runGate(member)).status).toBe(403);
+  });
+
+  it("gives a granted professional the features the admin policy lists", async () => {
+    billing.subscription = null;
+    billing.user.profileType = ProfileType.PROFESSIONAL;
+    billing.grants = [
+      { kind: EntitlementGrantKind.PROFESSIONAL_FREE, startsAt: new Date(Date.now() - DAY), expiresAt: null, revokedAt: null },
+    ];
+    billing.settings.set("subscription_entitlement_policy", { professionalFreeFeatures: ["feed.read"] });
+
+    expect(await runGate(member)).toHaveBeenCalledWith();
+    expect(denial(await runGate(member, requireFeature(FEATURES.MARKETPLACE_SELL))).status).toBe(403);
+  });
+
+  it("requires a supplier plan once enforcement is switched on", async () => {
+    billing.subscription = null;
+    billing.settings.set("subscription_entitlement_policy", { supplierPlanEnforcement: true });
+    expect(denial(await runGate(supplier))).toMatchObject({
+      status: 403,
+      details: { code: "SUPPLIER_PLAN_REQUIRED" },
+    });
+  });
+
+  it("reads the subscription once per request across several gates", async () => {
+    const req = { user: member };
+    await runGate(member, feedGate, req);
+    await runGate(member, requireFeature(FEATURES.FEED_PARTICIPATE), req);
+    expect(prismaMock.subscription.findUnique).toHaveBeenCalledTimes(1);
   });
 });

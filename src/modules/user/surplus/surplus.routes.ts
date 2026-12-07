@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "@/middleware/authenticate";
 import { requireActiveUser } from "@/middleware/requireActiveUser";
-import { requireEntitlement } from "@/middleware/requireEntitlement";
+import { FEATURES, USAGE_METRICS, requireFeature, requireUsage } from "@/modules/entitlements";
 import { validate } from "@/middleware/validate";
 import { surplusController } from "./surplus.controller";
 import { surplusImportUpload } from "./surplus.importUpload";
@@ -15,6 +15,9 @@ import {
 
 const router = Router();
 
+const publish = requireFeature(FEATURES.SURPLUS_PUBLISH);
+const contact = requireFeature(FEATURES.SURPLUS_CONTACT);
+
 router.use(authenticate, requireActiveUser);
 
 router.get(
@@ -25,12 +28,12 @@ router.get(
 
 router.get(
   "/import/template",
-  requireEntitlement,
+  publish,
   surplusController.importTemplate,
 );
 router.post(
   "/import",
-  requireEntitlement,
+  publish,
   surplusImportUpload,
   surplusController.importListings,
 );
@@ -43,33 +46,39 @@ router.get(
 
 router.post(
   "/",
-  requireEntitlement,
+  publish,
+  requireUsage(USAGE_METRICS.SURPLUS_LISTINGS),
   validate({ body: createSurplusSchema }),
   surplusController.create,
 );
 router.patch(
   "/:id",
-  requireEntitlement,
+  publish,
   validate({ params: surplusIdParamSchema, body: updateSurplusSchema }),
   surplusController.update,
 );
 router.delete(
   "/:id/permanent",
+  publish,
   validate({ params: surplusIdParamSchema }),
   surplusController.purge,
 );
 router.delete(
   "/:id",
+  publish,
   validate({ params: surplusIdParamSchema }),
   surplusController.remove,
 );
+// Saving is a buyer-side action like an enquiry; browsing stays open.
 router.post(
   "/:id/save",
+  contact,
   validate({ params: surplusIdParamSchema }),
   surplusController.toggleSave,
 );
 router.post(
   "/:id/enquire",
+  contact,
   validate({ params: surplusIdParamSchema, body: enquireSurplusSchema }),
   surplusController.enquire,
 );

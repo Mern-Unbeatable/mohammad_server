@@ -1,11 +1,13 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/infrastructure/prisma";
 import { BadRequestError, NotFoundError } from "@/shared/errors/AppError";
+import { isBillingSettingKey } from "@/modules/entitlements/entitlementSettings";
 import {
   DEFAULT_AD_DURATION_DAYS,
   PRICING_CURRENCY,
   PRICING_INPUT_SCHEMAS,
   PRICING_NORMALIZERS,
+  READ_ONLY_SETTING_KEYS,
   SETTING_KEYS,
   normalizeSponsoredPricing,
 } from "./settings.pricing";
@@ -65,6 +67,18 @@ export const settingsService = {
   },
 
   async upsertSetting(key: string, input: unknown) {
+    if (isBillingSettingKey(key)) {
+      throw new BadRequestError(
+        "Billing settings are managed through /admin/subscriptions",
+        { code: "RESERVED_SETTING_KEY" },
+      );
+    }
+    if (READ_ONLY_SETTING_KEYS.includes(key)) {
+      throw new BadRequestError(
+        "Membership prices come from the plan catalogue and Stripe and cannot be edited here",
+        { code: "SUBSCRIPTION_PRICING_READ_ONLY" },
+      );
+    }
     const value = await toStoredValue(key, input);
     const setting = await prisma.appSetting.upsert({
       where: { key },

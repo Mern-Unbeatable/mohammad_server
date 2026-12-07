@@ -8,8 +8,8 @@
  * Run it explicitly against an isolated test environment:
  *
  *   STRIPE_SECRET_KEY=sk_test_... \
- *   STRIPE_PRICE_MONTHLY=price_test_... \
- *   STRIPE_PRICE_YEARLY=price_test_... \
+ *   STRIPE_PRICE_MEMBER_BASIC_MONTHLY=price_test_... \
+ *   STRIPE_PRICE_MEMBER_BASIC_YEARLY=price_test_... \
  *   STRIPE_WEBHOOK_SECRET=whsec_test_... \
  *   DATABASE_URL=postgresql://.../labunity_e2e \
  *   E2E_STRIPE=1 \
@@ -23,7 +23,7 @@ import { describe, expect, it } from "vitest";
 const CREDS_PRESENT =
   process.env.E2E_STRIPE === "1" &&
   Boolean(process.env.STRIPE_SECRET_KEY) &&
-  Boolean(process.env.STRIPE_PRICE_MONTHLY) &&
+  Boolean(process.env.STRIPE_PRICE_MEMBER_BASIC_MONTHLY) &&
   Boolean(process.env.DATABASE_URL);
 
 describe.skipIf(!CREDS_PRESENT)("Stripe Test Mode subscription E2E", () => {

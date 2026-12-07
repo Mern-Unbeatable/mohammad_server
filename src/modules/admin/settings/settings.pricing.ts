@@ -2,9 +2,10 @@ import { z } from "zod";
 import { PLAN_CATALOGUE } from "@/modules/user/subscriptions/planCatalogue";
 
 /**
- * Single source of truth for sponsored-ad and subscription pricing.
- * Saved `AppSetting` values only override prices; tier ids, days, labels and
- * defaults live here so every consumer (admin, supplier) sees the same shape.
+ * Single source of truth for sponsored-ad pricing and the (read-only)
+ * membership price summary. Saved sponsored `AppSetting` values only override
+ * prices; tier ids, days, labels and defaults live here so every consumer
+ * (admin, supplier) sees the same shape.
  */
 
 export const SETTING_KEYS = {
@@ -70,13 +71,18 @@ export const normalizeSponsoredPricing = (value: unknown) => {
   }));
 };
 
-export const normalizeSubscriptionPricing = (value: unknown) => {
-  const saved = asRecord(value);
-  return {
-    monthly: toPrice(saved.monthly, catalogueDefault("monthly")),
-    yearly: toPrice(saved.yearly, catalogueDefault("yearly")),
-  };
-};
+/**
+ * Membership prices as the plan catalogue states them. Read-only: Stripe
+ * Prices decide what members pay, so a saved value (from before this was
+ * read-only) is ignored rather than shown as if it applied.
+ */
+export const normalizeSubscriptionPricing = () => ({
+  monthly: catalogueDefault("monthly"),
+  yearly: catalogueDefault("yearly"),
+});
+
+/** Settings that are derived from configuration and cannot be saved. */
+export const READ_ONLY_SETTING_KEYS: readonly string[] = [SETTING_KEYS.subscriptionPricing];
 
 export const PRICING_NORMALIZERS: Record<string, (value: unknown) => unknown> = {
   [SETTING_KEYS.sponsoredPricing]: normalizeSponsoredPricing,
@@ -92,8 +98,4 @@ export const PRICING_INPUT_SCHEMAS: Record<string, z.ZodTypeAny> = {
   [SETTING_KEYS.sponsoredPricing]: z
     .array(z.object({ id: z.enum(TIER_IDS), price: priceSchema }))
     .min(1),
-  [SETTING_KEYS.subscriptionPricing]: z.object({
-    monthly: priceSchema,
-    yearly: priceSchema,
-  }),
 };
