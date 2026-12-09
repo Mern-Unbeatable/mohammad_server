@@ -741,7 +741,7 @@ export const messagesService = {
     return this.getConversation(userId, conversationId);
   },
 
-  /** People the caller can start a conversation with: every other active user. */
+  /** People the caller can start a conversation with: every other active non-admin. */
   async listRecipients(
     user: { id: string; role: Role },
     query: RecipientsQuery,
@@ -755,20 +755,23 @@ export const messagesService = {
       role: row.role,
     });
 
+    const selectable = {
+      id: { not: user.id },
+      status: UserStatus.ACTIVE,
+      role: { not: Role.ADMIN },
+    } satisfies Prisma.UserWhereInput;
+
     const included =
       query.include && query.include !== user.id
         ? await prisma.user.findFirst({
-            where: { id: query.include, status: UserStatus.ACTIVE },
+            where: { ...selectable, id: query.include },
             include: { profile: true },
           })
         : null;
 
     const users = await prisma.user.findMany({
       where: {
-        AND: [
-          { id: { not: user.id }, status: UserStatus.ACTIVE },
-          userSearchWhere(query.search),
-        ],
+        AND: [selectable, userSearchWhere(query.search)],
       },
       include: { profile: true },
       orderBy: [{ profile: { firstName: "asc" } }, { email: "asc" }],
