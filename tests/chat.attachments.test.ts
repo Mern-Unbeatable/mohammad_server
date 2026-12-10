@@ -69,7 +69,7 @@ beforeEach(() => {
   prismaMock.subscription.findUnique.mockResolvedValue({
     status: "TRIAL",
     plan: "FREE",
-    trialDaysTotal: 90,
+    trialDaysTotal: 365,
     startDate: new Date(),
     createdAt: new Date(),
     renewalDate: null,
@@ -145,7 +145,7 @@ describe("GET /chat-attachments (signed links)", () => {
     prismaMock.subscription.findUnique.mockResolvedValue({
       status: "TRIAL",
       plan: "FREE",
-      trialDaysTotal: 90,
+      trialDaysTotal: 365,
       startDate: new Date(),
       createdAt: new Date(),
       renewalDate: null,

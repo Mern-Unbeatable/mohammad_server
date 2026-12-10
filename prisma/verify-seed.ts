@@ -82,7 +82,7 @@ const CHECKS: { name: string; sql: string }[] = [
          OR (a.status = 'REJECTED' AND a."rejectionReason" IS NULL)`,
   },
   {
-    name: "subscription state is coherent (paid ACTIVE renews in future with plan price; TRIAL within 90 days)",
+    name: "subscription state is coherent (paid ACTIVE renews in future with plan price; TRIAL within free period)",
     sql: `SELECT count(*) FROM "Subscription" s WHERE
             (s.status = 'ACTIVE' AND s.plan = 'MONTHLY' AND (s.amount <> 1999 OR s."renewalDate" IS NULL OR (s."stripeSubscriptionId" IS NULL AND s."renewalDate" <= now())))
          OR (s.status = 'ACTIVE' AND s.plan = 'YEARLY' AND (s.amount <> 23988 OR s."renewalDate" IS NULL OR (s."stripeSubscriptionId" IS NULL AND s."renewalDate" <= now())))

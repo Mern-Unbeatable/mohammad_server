@@ -23,8 +23,8 @@ const makeSub = (
     renewalDate: null,
     nextPayment: null,
     paymentMethod: null,
-    trialDaysLeft: 90,
-    trialDaysTotal: 90,
+    trialDaysLeft: 365,
+    trialDaysTotal: 365,
     stripeCustomerId: null,
     stripeSubscriptionId: null,
     stripePriceId: null,
@@ -40,7 +40,7 @@ describe("deriveSubscriptionState", () => {
     const sub = makeSub({
       status: SubscriptionStatus.TRIAL,
       startDate: new Date(Date.now() - 10 * DAY),
-      trialDaysTotal: 90,
+      trialDaysTotal: 365,
     });
     const state = deriveSubscriptionState(sub);
     expect(state.status).toBe(SubscriptionStatus.TRIAL);
@@ -51,8 +51,8 @@ describe("deriveSubscriptionState", () => {
   it("expires a trial whose days have run out", () => {
     const sub = makeSub({
       status: SubscriptionStatus.TRIAL,
-      startDate: new Date(Date.now() - 120 * DAY),
-      trialDaysTotal: 90,
+      startDate: new Date(Date.now() - 400 * DAY),
+      trialDaysTotal: 365,
     });
     const state = deriveSubscriptionState(sub);
     expect(state.status).toBe(SubscriptionStatus.EXPIRED);
@@ -147,8 +147,8 @@ describe("computeTrialDaysLeft", () => {
   it("counts remaining whole days for a trial", () => {
     const sub = makeSub({
       status: SubscriptionStatus.TRIAL,
-      startDate: new Date(Date.now() - 80 * DAY),
-      trialDaysTotal: 90,
+      startDate: new Date(Date.now() - 355 * DAY),
+      trialDaysTotal: 365,
     });
     expect(computeTrialDaysLeft(sub)).toBeGreaterThanOrEqual(9);
     expect(computeTrialDaysLeft(sub)).toBeLessThanOrEqual(10);

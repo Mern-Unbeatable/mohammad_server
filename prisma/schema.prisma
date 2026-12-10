@@ -368,7 +368,7 @@ model Subscription {
   nextPayment             DateTime?
   paymentMethod           String?
   trialDaysLeft           Int                @default(0)
-  trialDaysTotal          Int                @default(90)
+  trialDaysTotal          Int                @default(365)
   stripeCustomerId        String?
   stripeSubscriptionId    String?            @unique
   stripePriceId           String?
