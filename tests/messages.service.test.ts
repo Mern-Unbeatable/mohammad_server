@@ -627,14 +627,18 @@ describe("messagesService starting chats with any member", () => {
 
 describe("messagesService.listRecipients", () => {
   it.each([Role.USER, Role.SUPPLIER, Role.ADMIN])(
-    "lets a %s pick any other active user, connected or not",
+    "lets a %s pick any other active non-admin, connected or not",
     async (role) => {
       prismaMock.user.findMany.mockResolvedValue([]);
       await messagesService.listRecipients({ id: "me", role }, { pageSize: 50 });
 
       expect(prismaMock.connection.findMany).not.toHaveBeenCalled();
       const where = prismaMock.user.findMany.mock.calls[0][0].where;
-      expect(where.AND[0]).toEqual({ id: { not: "me" }, status: "ACTIVE" });
+      expect(where.AND[0]).toEqual({
+        id: { not: "me" },
+        status: "ACTIVE",
+        role: { not: Role.ADMIN },
+      });
     },
   );
 
