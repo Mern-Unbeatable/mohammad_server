@@ -33,7 +33,11 @@ export const registerSchema = z
     country: z.string().trim().max(80).optional(),
     city: z.string().trim().max(80).optional(),
     phone: z.string().trim().max(40).optional(),
-    professionalInfo: z.string().trim().max(2000).optional(),
+    professionalInfo: z
+      .string()
+      .trim()
+      .max(2000, "Professional information must be at most 2000 characters")
+      .optional(),
     acceptedTerms: z.literal(true, {
       errorMap: () => ({
         message: "You must accept the terms and privacy policy",

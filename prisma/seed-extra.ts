@@ -244,7 +244,7 @@ async function add(tx: Prisma.TransactionClient, passwordHash: string) {
     data: users.map((u, i) =>
       i % 4 === 0
         ? { userId: u.id, plan: SubscriptionPlan.MONTHLY, status: SubscriptionStatus.ACTIVE, amount: 1999, billingCycle: "Monthly", startDate: u.joinedAt, paymentMethod: "Card", createdAt: u.joinedAt }
-        : { userId: u.id, plan: SubscriptionPlan.FREE, status: SubscriptionStatus.TRIAL, startDate: u.joinedAt, trialDaysLeft: Math.max(0, 90 - Math.round((NOW - u.joinedAt.getTime()) / DAY)), createdAt: u.joinedAt },
+        : { userId: u.id, plan: SubscriptionPlan.FREE, status: SubscriptionStatus.TRIAL, startDate: u.joinedAt, trialDaysLeft: Math.max(0, 365 - Math.round((NOW - u.joinedAt.getTime()) / DAY)), trialDaysTotal: 365, createdAt: u.joinedAt },
     ),
   });
 

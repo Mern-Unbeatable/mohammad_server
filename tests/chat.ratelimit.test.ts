@@ -12,7 +12,7 @@ vi.mock("@/infrastructure/prisma", () => ({
       findUnique: vi.fn(async () => ({
         status: "TRIAL",
         plan: "FREE",
-        trialDaysTotal: 90,
+        trialDaysTotal: 365,
         startDate: new Date(),
         createdAt: new Date(),
         renewalDate: null,

@@ -79,7 +79,7 @@ export function subscriptionRow(overrides: Row = {}): Row {
     nextPayment: null,
     paymentMethod: null,
     trialDaysLeft: 85,
-    trialDaysTotal: 90,
+    trialDaysTotal: 365,
     stripeCustomerId: "cus_1",
     stripeSubscriptionId: null,
     stripePriceId: null,

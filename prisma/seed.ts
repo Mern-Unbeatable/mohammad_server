@@ -62,7 +62,7 @@ const DEMO_PASSWORD = process.env.SEED_ADMIN_PASSWORD ?? "Demo123!";
 const SALT_ROUNDS = Number(process.env.BCRYPT_SALT_ROUNDS ?? 12);
 const PUBLIC_URL = (process.env.PUBLIC_URL ?? "http://localhost:4000").replace(/\/+$/, "");
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? "uploads";
-const TRIAL_DAYS = 90;
+const TRIAL_DAYS = 365;
 const MONTHLY_CENTS = 1999;
 const YEARLY_CENTS = 23988;
 
@@ -347,7 +347,7 @@ async function seed(tx: Prisma.TransactionClient, passwordHash: string, docSizes
       link: person.role === Role.SUPPLIER ? "/supplier/profile" : person.role === Role.ADMIN ? "/admin/profile" : "/profile",
     });
     if (person.subscription.kind === "trial" && TRIAL_DAYS - person.subscription.startedDaysAgo <= 7) {
-      notify(person.key, NotificationType.SYSTEM, "Your free trial ends soon", daysAgo(1), {
+      notify(person.key, NotificationType.SYSTEM, "Your free year ends soon", daysAgo(1), {
         subtitle: `${TRIAL_DAYS - person.subscription.startedDaysAgo} days left — choose a plan to keep full access.`,
         link: "/subscription",
       });

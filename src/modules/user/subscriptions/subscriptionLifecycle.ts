@@ -1,6 +1,7 @@
 import { Subscription, SubscriptionPlan, SubscriptionStatus } from "@prisma/client";
 
-export const DEFAULT_TRIAL_DAYS = 90;
+/** New members get one calendar year of free access from registration. */
+export const DEFAULT_TRIAL_DAYS = 365;
 
 const MS_PER_DAY = 86_400_000;
 
