@@ -34,13 +34,9 @@ const getCommentInclude = (viewerId?: string) =>
       : {}),
   }) satisfies Prisma.FeedCommentInclude;
 
-const getPostInclude = (viewerId?: string) =>
+const getPostBaseInclude = () =>
   ({
     author: { include: { profile: true } },
-    comments: {
-      orderBy: { createdAt: "asc" as const },
-      include: getCommentInclude(viewerId),
-    },
     sharedPost: { include: { author: { include: { profile: true } } } },
     reactions: {
       orderBy: { createdAt: "desc" as const },
@@ -58,6 +54,23 @@ const getPostInclude = (viewerId?: string) =>
     },
     _count: { select: { reactions: true, comments: true, reposts: true } },
   }) satisfies Prisma.FeedPostInclude;
+
+/** Full post payload (detail / mutations). Includes every comment for the thread UI. */
+const getPostInclude = (viewerId?: string) =>
+  ({
+    ...getPostBaseInclude(),
+    comments: {
+      orderBy: { createdAt: "asc" as const },
+      include: getCommentInclude(viewerId),
+    },
+  }) satisfies Prisma.FeedPostInclude;
+
+/**
+ * Feed list payload: skip comment rows (comment *counts* stay via `_count`).
+ * Loading every thread for a page is too heavy on a remote DB and trips the
+ * 15s client timeout. Comments are fetched when a post is opened via getById.
+ */
+const getPostListInclude = () => getPostBaseInclude();
 
 type PostPayload = Prisma.FeedPostGetPayload<{
   include: ReturnType<typeof getPostInclude>;
@@ -222,7 +235,7 @@ const serializePost = (
     comments: post._count.comments,
     shares: post._count.reposts,
   },
-  recentReactors: post.reactions.map(({ user }) => ({
+  recentReactors: (post.reactions ?? []).map(({ user }) => ({
     id: user.id,
     name: user.profile
       ? `${user.profile.firstName} ${user.profile.lastName}`.trim()
@@ -230,7 +243,7 @@ const serializePost = (
     avatar: user.profile?.avatarUrl ?? null,
     initials: user.profile?.initials ?? null,
   })),
-  comments: buildCommentTree(post.comments.map(serializeCommentFlat)),
+  comments: buildCommentTree((post.comments ?? []).map(serializeCommentFlat)),
 });
 
 const emptyReactionCounts = (): Record<ReactionType, number> => ({
@@ -308,10 +321,10 @@ export const feedService = {
       ...(authorId ? { authorId } : {}),
     };
 
-    const [rows, total] = await prisma.$transaction([
+    const [rows, total] = await Promise.all([
       prisma.feedPost.findMany({
         where,
-        include: getPostInclude(userId),
+        include: getPostListInclude(),
         // `id` breaks createdAt ties so offset pages never overlap or skip a post.
         orderBy: [{ createdAt: query.sort }, { id: query.sort }],
         skip,
@@ -320,29 +333,26 @@ export const feedService = {
       prisma.feedPost.count({ where }),
     ]);
 
-    const myReactions =
-      rows.length === 0
-        ? []
-        : await prisma.feedReaction.findMany({
-            where: {
-              userId,
-              postId: { in: rows.map((row) => row.id) },
-            },
+    const postIds = rows.map((row) => row.id);
+    const [myReactions, countsByPost, repostedByMe] = await Promise.all([
+      postIds.length === 0
+        ? Promise.resolve([] as { postId: string; type: ReactionType }[])
+        : prisma.feedReaction.findMany({
+            where: { userId, postId: { in: postIds } },
             select: { postId: true, type: true },
-          });
+          }),
+      buildReactionCountsByPost(postIds),
+      buildRepostedByMe(userId, rows),
+    ]);
 
     const myReactionByPost = new Map(
       myReactions.map((row) => [row.postId, row.type]),
     );
-    const countsByPost = await buildReactionCountsByPost(
-      rows.map((row) => row.id),
-    );
-    const repostedByMe = await buildRepostedByMe(userId, rows);
 
     return {
       data: rows.map((post) =>
         serializePost(
-          post,
+          { ...post, comments: [] },
           myReactionByPost.get(post.id) ?? null,
           countsByPost.get(post.id),
           isRepostedByMe(repostedByMe, post),
