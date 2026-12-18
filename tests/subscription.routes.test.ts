@@ -32,22 +32,18 @@ beforeEach(() => {
 });
 
 const expireTrial = () => {
-  billing.subscription = subscriptionRow({ startDate: new Date(Date.now() - 200 * DAY) });
+  billing.subscription = subscriptionRow({ startDate: new Date(Date.now() - 400 * DAY) });
 };
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
 describe("feature gates on routes", () => {
   it.each([
-    ["GET", "/feed", "feed.read"],
-    ["POST", "/feed", "feed.participate"],
     ["GET", "/marketplace", "marketplace.browse"],
     ["POST", "/marketplace", "marketplace.sell"],
     ["GET", "/recruitment", "recruitment.browse"],
     ["POST", "/recruitment", "recruitment.post"],
     ["GET", "/search?q=pipette", "search.global"],
-    ["GET", "/messages", "messaging.use"],
-    ["GET", "/contacts", "contacts.manage"],
     ["POST", "/general", "general.publish"],
     ["POST", "/surplus", "surplus.publish"],
     ["POST", `/surplus/${ID}/enquire`, "surplus.contact"],
@@ -66,6 +62,20 @@ describe("feature gates on routes", () => {
     const body = await res.json();
     expect(body.error.code).toBe("FORBIDDEN");
     expect(body.error.details).toEqual({ code: "SUBSCRIPTION_REQUIRED", feature });
+  });
+
+  it.each([
+    ["GET", "/feed"],
+    ["POST", "/feed"],
+    ["GET", "/messages"],
+    ["GET", "/contacts"],
+  ])("keeps community %s %s open to an expired USER", async (method, path) => {
+    expireTrial();
+    const res = await app.request(method, path, {
+      token: tokenFor("u1", Role.USER),
+      body: method === "GET" ? undefined : {},
+    });
+    expect(res.status).not.toBe(403);
   });
 
   it("lets a trial USER past the gate", async () => {
@@ -105,7 +115,7 @@ describe("account billing endpoints stay open to an expired USER", () => {
     expect(body.data).toMatchObject({ status: "EXPIRED", isActive: false });
   });
 
-  it("GET /subscriptions/entitlements explains every denial", async () => {
+  it("GET /subscriptions/entitlements allows community features and denies paid ones", async () => {
     expireTrial();
     const res = await app.request("GET", "/subscriptions/entitlements", {
       token: tokenFor("u1", Role.USER),
@@ -113,7 +123,21 @@ describe("account billing endpoints stay open to an expired USER", () => {
     expect(res.status).toBe(200);
     const { data } = await res.json();
     expect(data.subscription).toMatchObject({ status: "EXPIRED", isActive: false });
-    expect(data.features.every((f: { allowed: boolean; code?: string }) => !f.allowed && f.code === "SUBSCRIPTION_REQUIRED")).toBe(true);
+    const byKey = Object.fromEntries(
+      data.features.map((f: { key: string; allowed: boolean; source?: string; code?: string }) => [f.key, f]),
+    );
+    for (const key of ["feed.read", "feed.participate", "contacts.manage", "messaging.use"]) {
+      expect(byKey[key]).toMatchObject({ allowed: true, source: "COMMUNITY_BASE" });
+    }
+    for (const key of [
+      "marketplace.browse",
+      "recruitment.browse",
+      "search.global",
+      "general.publish",
+      "surplus.publish",
+    ]) {
+      expect(byKey[key]).toMatchObject({ allowed: false, code: "SUBSCRIPTION_REQUIRED" });
+    }
   });
 
   it("GET /subscriptions/plans keeps the legacy shape and adds the catalogue", async () => {

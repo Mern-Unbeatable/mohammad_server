@@ -7,6 +7,10 @@ import type { PlanTier } from "@/modules/user/subscriptions/planCatalogue";
  * All features currently need the lowest paid tier (BASIC): the client has not
  * approved a per-tier feature matrix. Raising `minimumTier` for a feature is
  * the only change needed once it is.
+ *
+ * Community keys (`feed.*`, `contacts.manage`, `messaging.use`) are also listed
+ * in `COMMUNITY_FEATURE_KEYS` so inactive members keep wall/contacts/chat access
+ * via `evaluateFeatureAccess` without dropping `requireFeature` on those routes.
  */
 export const FEATURES = {
   FEED_READ: "feed.read",

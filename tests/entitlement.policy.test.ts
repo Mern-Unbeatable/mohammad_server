@@ -28,7 +28,8 @@ import { DAY, paidRow, subscriptionRow } from "./helpers/billingMocks";
 
 const sub = (row: Record<string, unknown>) => row as unknown as Subscription;
 const trial = () => sub(subscriptionRow());
-const expiredTrial = () => sub(subscriptionRow({ startDate: new Date(Date.now() - 200 * DAY) }));
+const expiredTrial = () =>
+  sub(subscriptionRow({ startDate: new Date(Date.now() - 400 * DAY) }));
 const paid = (overrides: Record<string, unknown> = {}) => sub(paidRow(overrides));
 
 const grant = (kind: EntitlementGrantKind, overrides: Partial<GrantSnapshot> = {}): GrantSnapshot => ({
@@ -62,9 +63,15 @@ describe("members (Role.USER)", () => {
     const active = paid({ status: SubscriptionStatus.CANCELLED, renewalDate: new Date(Date.now() + DAY) });
     const ended = paid({ status: SubscriptionStatus.CANCELLED, renewalDate: new Date(Date.now() - DAY) });
     expect(decide({ role: Role.USER, subscription: active }).allowed).toBe(true);
-    expect(decide({ role: Role.USER, subscription: ended })).toEqual({
+    expect(
+      decide({ role: Role.USER, subscription: ended }, DEFAULT_POLICY_CONFIG, FEATURES.MARKETPLACE_BROWSE),
+    ).toEqual({
       allowed: false,
       code: "SUBSCRIPTION_REQUIRED",
+    });
+    expect(decide({ role: Role.USER, subscription: ended })).toEqual({
+      allowed: true,
+      source: "COMMUNITY_BASE",
     });
   });
 
@@ -73,16 +80,55 @@ describe("members (Role.USER)", () => {
     ["a past-due plan", paid({ status: SubscriptionStatus.PAST_DUE })],
     ["an expired plan", paid({ status: SubscriptionStatus.EXPIRED })],
     ["no subscription row", null],
-  ])("denies %s with SUBSCRIPTION_REQUIRED", (_label, subscription) => {
+  ])("keeps community features for %s", (_label, subscription) => {
     expect(decide({ role: Role.USER, subscription, grants: [] })).toEqual({
+      allowed: true,
+      source: "COMMUNITY_BASE",
+    });
+    expect(
+      decide({ role: Role.USER, subscription, grants: [] }, DEFAULT_POLICY_CONFIG, FEATURES.MESSAGING_USE),
+    ).toEqual({ allowed: true, source: "COMMUNITY_BASE" });
+    expect(
+      decide({ role: Role.USER, subscription, grants: [] }, DEFAULT_POLICY_CONFIG, FEATURES.CONTACTS_MANAGE),
+    ).toEqual({ allowed: true, source: "COMMUNITY_BASE" });
+  });
+
+  it.each([
+    ["an expired trial", expiredTrial()],
+    ["a past-due plan", paid({ status: SubscriptionStatus.PAST_DUE })],
+    ["an expired plan", paid({ status: SubscriptionStatus.EXPIRED })],
+    ["no subscription row", null],
+  ])("denies paid features for %s with SUBSCRIPTION_REQUIRED", (_label, subscription) => {
+    expect(
+      decide({ role: Role.USER, subscription, grants: [] }, DEFAULT_POLICY_CONFIG, FEATURES.MARKETPLACE_BROWSE),
+    ).toEqual({
       allowed: false,
       code: "SUBSCRIPTION_REQUIRED",
     });
+    expect(
+      decide({ role: Role.USER, subscription, grants: [] }, DEFAULT_POLICY_CONFIG, FEATURES.RECRUITMENT_BROWSE),
+    ).toEqual({ allowed: false, code: "SUBSCRIPTION_REQUIRED" });
+    expect(
+      decide({ role: Role.USER, subscription, grants: [] }, DEFAULT_POLICY_CONFIG, FEATURES.SEARCH_GLOBAL),
+    ).toEqual({ allowed: false, code: "SUBSCRIPTION_REQUIRED" });
+    expect(
+      decide({ role: Role.USER, subscription, grants: [] }, DEFAULT_POLICY_CONFIG, FEATURES.GENERAL_PUBLISH),
+    ).toEqual({ allowed: false, code: "SUBSCRIPTION_REQUIRED" });
   });
 
-  it("does not give member access from a supplier-family row", () => {
+  it("does not give paid member access from a supplier-family row", () => {
     const supplierRow = paid({ productFamily: SubscriptionProductFamily.SUPPLIER });
-    expect(decide({ role: Role.USER, subscription: supplierRow }).allowed).toBe(false);
+    expect(
+      decide(
+        { role: Role.USER, subscription: supplierRow },
+        DEFAULT_POLICY_CONFIG,
+        FEATURES.MARKETPLACE_BROWSE,
+      ).allowed,
+    ).toBe(false);
+    expect(decide({ role: Role.USER, subscription: supplierRow })).toEqual({
+      allowed: true,
+      source: "COMMUNITY_BASE",
+    });
   });
 
   it("allows a complimentary grant without a subscription", () => {
@@ -99,13 +145,17 @@ describe("members (Role.USER)", () => {
     ["revoked", { revokedAt: new Date() }],
     ["expired", { expiresAt: new Date(Date.now() - 1000) }],
     ["not yet started", { startsAt: new Date(Date.now() + DAY) }],
-  ])("ignores a %s grant", (_label, overrides) => {
+  ])("ignores a %s grant for paid features", (_label, overrides) => {
     expect(
-      decide({
-        role: Role.USER,
-        subscription: null,
-        grants: [grant(EntitlementGrantKind.COMPLIMENTARY, overrides)],
-      }).allowed,
+      decide(
+        {
+          role: Role.USER,
+          subscription: null,
+          grants: [grant(EntitlementGrantKind.COMPLIMENTARY, overrides)],
+        },
+        DEFAULT_POLICY_CONFIG,
+        FEATURES.MARKETPLACE_BROWSE,
+      ).allowed,
     ).toBe(false);
   });
 
@@ -136,8 +186,14 @@ describe("members (Role.USER)", () => {
       ).toBeNull();
     });
 
-    it("gives no access on its own", () => {
-      expect(decide({ role: Role.USER, subscription: null, grants: grandfathered })).toEqual({
+    it("gives no paid access on its own", () => {
+      expect(
+        decide(
+          { role: Role.USER, subscription: null, grants: grandfathered },
+          DEFAULT_POLICY_CONFIG,
+          FEATURES.MARKETPLACE_BROWSE,
+        ),
+      ).toEqual({
         allowed: false,
         code: "SUBSCRIPTION_REQUIRED",
       });
@@ -146,7 +202,10 @@ describe("members (Role.USER)", () => {
 });
 
 describe("professionals", () => {
-  const config = { ...DEFAULT_POLICY_CONFIG, professionalFreeFeatures: [FEATURES.FEED_READ] };
+  const config = {
+    ...DEFAULT_POLICY_CONFIG,
+    professionalFreeFeatures: [FEATURES.MARKETPLACE_BROWSE],
+  };
   const professional = (grants: GrantSnapshot[], profileType: ProfileType = ProfileType.PROFESSIONAL) => ({
     role: Role.USER,
     profileType,
@@ -155,18 +214,28 @@ describe("professionals", () => {
   });
 
   it("gets the listed free features with an admin-issued grant", () => {
-    expect(decide(professional([grant(EntitlementGrantKind.PROFESSIONAL_FREE)]), config)).toEqual({
+    expect(
+      decide(professional([grant(EntitlementGrantKind.PROFESSIONAL_FREE)]), config, FEATURES.MARKETPLACE_BROWSE),
+    ).toEqual({
       allowed: true,
       source: "PROFESSIONAL_GRANT",
     });
   });
 
-  it("gets nothing from the profile type alone (it is self-declared)", () => {
-    expect(decide(professional([]), config).allowed).toBe(false);
+  it("gets nothing paid from the profile type alone (it is self-declared)", () => {
+    expect(
+      decide(professional([]), config, FEATURES.MARKETPLACE_BROWSE).allowed,
+    ).toBe(false);
   });
 
-  it("gets nothing while the free feature list is unconfirmed (empty)", () => {
-    expect(decide(professional([grant(EntitlementGrantKind.PROFESSIONAL_FREE)])).allowed).toBe(false);
+  it("gets nothing paid while the free feature list is unconfirmed (empty)", () => {
+    expect(
+      decide(
+        professional([grant(EntitlementGrantKind.PROFESSIONAL_FREE)]),
+        DEFAULT_POLICY_CONFIG,
+        FEATURES.MARKETPLACE_BROWSE,
+      ).allowed,
+    ).toBe(false);
   });
 
   it("gets only the listed features", () => {
@@ -176,17 +245,23 @@ describe("professionals", () => {
     ).toBe(false);
   });
 
-  it("loses free access when the profile is no longer PROFESSIONAL", () => {
+  it("loses free paid-feature access when the profile is no longer PROFESSIONAL", () => {
     expect(
-      decide(professional([grant(EntitlementGrantKind.PROFESSIONAL_FREE)], ProfileType.LABORATORY), config)
-        .allowed,
+      decide(
+        professional([grant(EntitlementGrantKind.PROFESSIONAL_FREE)], ProfileType.LABORATORY),
+        config,
+        FEATURES.MARKETPLACE_BROWSE,
+      ).allowed,
     ).toBe(false);
   });
 
-  it("loses free access when the grant is revoked", () => {
+  it("loses free paid-feature access when the grant is revoked", () => {
     expect(
-      decide(professional([grant(EntitlementGrantKind.PROFESSIONAL_FREE, { revokedAt: new Date() })]), config)
-        .allowed,
+      decide(
+        professional([grant(EntitlementGrantKind.PROFESSIONAL_FREE, { revokedAt: new Date() })]),
+        config,
+        FEATURES.MARKETPLACE_BROWSE,
+      ).allowed,
     ).toBe(false);
   });
 

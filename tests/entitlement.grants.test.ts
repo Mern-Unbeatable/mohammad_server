@@ -89,18 +89,22 @@ describe("issuing grants", () => {
 
 describe("revoking grants", () => {
   it("revokes with an audit entry and removes the access it gave", async () => {
-    billing.settings.set("subscription_entitlement_policy", { professionalFreeFeatures: ["feed.read"] });
+    billing.settings.set("subscription_entitlement_policy", {
+      professionalFreeFeatures: ["marketplace.browse"],
+    });
     const grant = await entitlementGrantsService.grant(
       "u1",
       { kind: EntitlementGrantKind.PROFESSIONAL_FREE, reason },
       "admin1",
     );
     const user = { id: "u1", role: Role.USER };
-    expect((await decideFeature(user, FEATURES.FEED_READ)).allowed).toBe(true);
+    expect((await decideFeature(user, FEATURES.MARKETPLACE_BROWSE)).allowed).toBe(true);
 
     await entitlementGrantsService.revoke("u1", grant.id, "Left the profession", "admin2");
 
-    expect((await decideFeature(user, FEATURES.FEED_READ)).allowed).toBe(false);
+    expect((await decideFeature(user, FEATURES.MARKETPLACE_BROWSE)).allowed).toBe(false);
+    // Community wall stays available without a grant.
+    expect((await decideFeature(user, FEATURES.FEED_READ)).allowed).toBe(true);
     expect(billing.grants[0]).toMatchObject({ revokedById: "admin2", revokeReason: "Left the profession" });
     expect(billing.audit.map((entry) => entry.action)).toEqual(["GRANT_CREATED", "GRANT_REVOKED"]);
   });

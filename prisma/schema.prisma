@@ -382,6 +382,10 @@ model Subscription {
   stripeStatus            String?
   /// Stripe has a cancellation scheduled (cancel_at_period_end / cancel_at) on the linked subscription.
   cancelAtPeriodEnd       Boolean            @default(false)
+  /// When true, local plan/status drive app entitlements. Stripe webhooks still
+  /// mirror billing fields (ids, stripeStatus, period dates) but must not restore
+  /// paid plan/status from a live Stripe subscription.
+  appAccessDetachedFromStripe Boolean        @default(false)
   createdAt               DateTime           @default(now())
   updatedAt               DateTime           @updatedAt
 

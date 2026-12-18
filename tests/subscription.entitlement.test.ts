@@ -12,6 +12,7 @@ import { invalidateBillingSettings } from "@/modules/entitlements/entitlementSet
 import { AppError } from "@/shared/errors/AppError";
 
 const feedGate = requireFeature(FEATURES.FEED_READ);
+const marketplaceGate = requireFeature(FEATURES.MARKETPLACE_BROWSE);
 
 const runGate = async (user: { id: string; role: Role } | undefined, gate = feedGate, req = { user }) => {
   const next = vi.fn();
@@ -59,39 +60,51 @@ describe("requireFeature", () => {
     expect(await runGate(member)).toHaveBeenCalledWith();
   });
 
-  it("blocks an expired trial with the unchanged SUBSCRIPTION_REQUIRED contract", async () => {
-    billing.subscription = subscriptionRow({ startDate: new Date(Date.now() - 200 * DAY) });
-    expect(denial(await runGate(member))).toEqual({
+  it("allows community features for an expired trial", async () => {
+    billing.subscription = subscriptionRow({ startDate: new Date(Date.now() - 400 * DAY) });
+    expect(await runGate(member)).toHaveBeenCalledWith();
+    expect(await runGate(member, requireFeature(FEATURES.FEED_PARTICIPATE))).toHaveBeenCalledWith();
+    expect(await runGate(member, requireFeature(FEATURES.CONTACTS_MANAGE))).toHaveBeenCalledWith();
+    expect(await runGate(member, requireFeature(FEATURES.MESSAGING_USE))).toHaveBeenCalledWith();
+  });
+
+  it("blocks paid features for an expired trial with SUBSCRIPTION_REQUIRED", async () => {
+    billing.subscription = subscriptionRow({ startDate: new Date(Date.now() - 400 * DAY) });
+    expect(denial(await runGate(member, marketplaceGate))).toEqual({
       status: 403,
       message: "An active subscription is required to access this feature",
-      details: { code: "SUBSCRIPTION_REQUIRED", feature: "feed.read" },
+      details: { code: "SUBSCRIPTION_REQUIRED", feature: "marketplace.browse" },
     });
   });
 
-  it("blocks a PAST_DUE USER", async () => {
+  it("blocks paid features for a PAST_DUE USER", async () => {
     billing.subscription = paidRow({ status: SubscriptionStatus.PAST_DUE });
-    expect(denial(await runGate(member)).status).toBe(403);
+    expect(await runGate(member)).toHaveBeenCalledWith();
+    expect(denial(await runGate(member, marketplaceGate)).status).toBe(403);
   });
 
-  it("blocks a USER with no subscription row", async () => {
+  it("blocks paid features for a USER with no subscription row", async () => {
     billing.subscription = null;
-    expect(denial(await runGate(member)).status).toBe(403);
+    expect(await runGate(member)).toHaveBeenCalledWith();
+    expect(denial(await runGate(member, marketplaceGate)).status).toBe(403);
   });
 
-  it("loads grants only after a denial and honours a complimentary grant", async () => {
+  it("loads grants only after a paid-feature denial and honours a complimentary grant", async () => {
     billing.subscription = null;
     billing.grants = [
       { kind: EntitlementGrantKind.COMPLIMENTARY, startsAt: new Date(Date.now() - DAY), expiresAt: null, revokedAt: null },
     ];
-    expect(await runGate(member)).toHaveBeenCalledWith();
+    expect(await runGate(member, marketplaceGate)).toHaveBeenCalledWith();
     expect(prismaMock.user.findUnique).toHaveBeenCalledTimes(1);
   });
 
-  it("ignores a client-chosen PROFESSIONAL profile without a grant", async () => {
+  it("ignores a client-chosen PROFESSIONAL profile without a grant for paid features", async () => {
     billing.subscription = null;
     billing.user.profileType = ProfileType.PROFESSIONAL;
-    billing.settings.set("subscription_entitlement_policy", { professionalFreeFeatures: ["feed.read"] });
-    expect(denial(await runGate(member)).status).toBe(403);
+    billing.settings.set("subscription_entitlement_policy", {
+      professionalFreeFeatures: ["marketplace.browse"],
+    });
+    expect(denial(await runGate(member, marketplaceGate)).status).toBe(403);
   });
 
   it("gives a granted professional the features the admin policy lists", async () => {
@@ -100,9 +113,11 @@ describe("requireFeature", () => {
     billing.grants = [
       { kind: EntitlementGrantKind.PROFESSIONAL_FREE, startsAt: new Date(Date.now() - DAY), expiresAt: null, revokedAt: null },
     ];
-    billing.settings.set("subscription_entitlement_policy", { professionalFreeFeatures: ["feed.read"] });
+    billing.settings.set("subscription_entitlement_policy", {
+      professionalFreeFeatures: ["marketplace.browse"],
+    });
 
-    expect(await runGate(member)).toHaveBeenCalledWith();
+    expect(await runGate(member, marketplaceGate)).toHaveBeenCalledWith();
     expect(denial(await runGate(member, requireFeature(FEATURES.MARKETPLACE_SELL))).status).toBe(403);
   });
 
