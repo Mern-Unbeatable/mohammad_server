@@ -59,6 +59,7 @@ const postRow = (id: string, authorId: string, createdAt: string, type = FeedPos
   updatedAt: new Date(createdAt),
   author: { id: authorId, profile: null },
   comments: [],
+  reactions: [],
   sharedPost: null,
   _count: { reactions: 0, comments: 0, reposts: 0 },
 });

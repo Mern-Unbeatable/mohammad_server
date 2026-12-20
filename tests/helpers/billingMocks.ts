@@ -85,6 +85,7 @@ export function subscriptionRow(overrides: Row = {}): Row {
     stripePriceId: null,
     stripeStatus: null,
     cancelAtPeriodEnd: false,
+    appAccessDetachedFromStripe: false,
     stripeCheckoutSessionId: null,
     checkoutSessionExpiresAt: null,
     createdAt: new Date(Date.now() - 5 * DAY),

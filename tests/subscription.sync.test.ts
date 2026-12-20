@@ -102,6 +102,39 @@ describe("applyStripeSubscription", () => {
     });
   });
 
+  it("mirrors Stripe billing but keeps Free trial when app access is detached", async () => {
+    resetBilling({
+      subscription: subscriptionRow({
+        plan: "FREE",
+        status: SubscriptionStatus.TRIAL,
+        planCode: null,
+        amount: 0,
+        trialDaysLeft: 365,
+        trialDaysTotal: 365,
+        stripeSubscriptionId: "sub_1",
+        stripePriceId: "price_prem",
+        stripeStatus: "active",
+        appAccessDetachedFromStripe: true,
+      }),
+    });
+    putStripeSubscription(stripeSubscription({ price: "price_prem", status: "active" }));
+
+    await applyStripeSubscription(stripeSubscription({ price: "price_prem", status: "active" }));
+
+    expect(billing.subscription).toMatchObject({
+      plan: "FREE",
+      status: SubscriptionStatus.TRIAL,
+      planCode: null,
+      amount: 0,
+      trialDaysLeft: 365,
+      trialDaysTotal: 365,
+      appAccessDetachedFromStripe: true,
+      stripeSubscriptionId: "sub_1",
+      stripePriceId: "price_prem",
+      stripeStatus: "active",
+    });
+  });
+
   it("never touches a trial for an incomplete first payment", async () => {
     await applyStripeSubscription(stripeSubscription({ status: "incomplete" }), { userId: "u1" });
     expect(prismaMock.subscription.update).not.toHaveBeenCalled();

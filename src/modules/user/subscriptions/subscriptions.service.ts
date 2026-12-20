@@ -884,7 +884,12 @@ export const subscriptionsService = {
       return serializeSubscription(current);
     }
 
-    if (derived.status === SubscriptionStatus.TRIAL && !current.stripeSubscriptionId) {
+    // Local Free trial — including rows that still hold Stripe ids because app
+    // access was detached from billing. Never call Stripe cancel for those.
+    if (
+      derived.status === SubscriptionStatus.TRIAL &&
+      (!current.stripeSubscriptionId || current.appAccessDetachedFromStripe)
+    ) {
       const subscription = await prisma.subscription.update({
         where: { userId },
         data: {

@@ -1,0 +1,257 @@
+{
+  "dryRun": false,
+  "at": "2026-12-18T06:44:56.850Z",
+  "defaultTrialDays": 365,
+  "targetEmails": [
+    "omar.dubois@demo.labunity.test",
+    "karim.lambert@demo.labunity.test",
+    "gangsn490@gmail.com",
+    "premium.labs@gmail.com",
+    "user.lab@gmail.com",
+    "standerd.lab@gmail.com"
+  ],
+  "backup": [
+    {
+      "id": "f16ddd73-0f74-4c89-b422-c97699d30589",
+      "userId": "70fb7a5a-09ae-435f-b332-45c88e2ab41f",
+      "email": "omar.dubois@demo.labunity.test",
+      "role": "USER",
+      "before": {
+        "plan": "MONTHLY",
+        "status": "ACTIVE",
+        "planCode": "MEMBER_MONTHLY",
+        "productFamily": "MEMBER",
+        "amount": 1999,
+        "billingCycle": "Monthly",
+        "startDate": "2026-12-06T09:31:57.000Z",
+        "renewalDate": "2027-01-06T09:31:57.000Z",
+        "nextPayment": "2027-01-06T09:31:57.000Z",
+        "paymentMethod": "Stripe",
+        "trialDaysLeft": 0,
+        "trialDaysTotal": 90,
+        "stripeCustomerId": "cus_Vl83XeY1SISXUf",
+        "stripeSubscriptionId": "sub_1UjbnVCZ2kLTrYVYyOgya0Cm",
+        "stripePriceId": "price_1UGEDqCZ2kLTrYVYwkYHaewL",
+        "stripeCheckoutSessionId": null,
+        "checkoutSessionExpiresAt": null,
+        "stripeStatus": "active",
+        "cancelAtPeriodEnd": false,
+        "appAccessDetachedFromStripe": false
+      }
+    },
+    {
+      "id": "f7f6591e-0d04-4be6-ab1a-27c4f1d7ea3c",
+      "userId": "e1339a78-4171-4003-bca2-98ec3e4cbc3c",
+      "email": "karim.lambert@demo.labunity.test",
+      "role": "USER",
+      "before": {
+        "plan": "MONTHLY",
+        "status": "ACTIVE",
+        "planCode": "MEMBER_MONTHLY",
+        "productFamily": "MEMBER",
+        "amount": 1999,
+        "billingCycle": "Monthly",
+        "startDate": "2026-12-06T09:32:33.000Z",
+        "renewalDate": "2027-01-06T09:32:33.000Z",
+        "nextPayment": "2027-01-06T09:32:33.000Z",
+        "paymentMethod": "Stripe",
+        "trialDaysLeft": 0,
+        "trialDaysTotal": 90,
+        "stripeCustomerId": "cus_Vl84l55lya9Yb7",
+        "stripeSubscriptionId": "sub_1Ujbo5CZ2kLTrYVYV4sk4EG9",
+        "stripePriceId": "price_1UGEDqCZ2kLTrYVYwkYHaewL",
+        "stripeCheckoutSessionId": null,
+        "checkoutSessionExpiresAt": null,
+        "stripeStatus": "active",
+        "cancelAtPeriodEnd": false,
+        "appAccessDetachedFromStripe": false
+      }
+    },
+    {
+      "id": "54370efe-7c16-4001-b702-50fa902cc8e2",
+      "userId": "9d537790-0d49-405e-a760-82d5bb749ddb",
+      "email": "gangsn490@gmail.com",
+      "role": "USER",
+      "before": {
+        "plan": "MONTHLY",
+        "status": "ACTIVE",
+        "planCode": "MEMBER_MONTHLY",
+        "productFamily": "MEMBER",
+        "amount": 1999,
+        "billingCycle": "Monthly",
+        "startDate": "2026-12-07T08:54:38.000Z",
+        "renewalDate": "2027-01-07T08:54:38.000Z",
+        "nextPayment": "2027-01-07T08:54:38.000Z",
+        "paymentMethod": "Stripe",
+        "trialDaysLeft": 0,
+        "trialDaysTotal": 90,
+        "stripeCustomerId": "cus_VgYuR6chtfTKzK",
+        "stripeSubscriptionId": "sub_1UjxgyCZ2kLTrYVYqf8UtAvR",
+        "stripePriceId": "price_1UjtEgCZ2kLTrYVYi9dMfNgb",
+        "stripeCheckoutSessionId": "cs_test_b0x4bznflvEWkb4eUm1cQt2kDGn4kPQICF6jR1nQlfzeu3p9pv2mR2DOvn",
+        "checkoutSessionExpiresAt": null,
+        "stripeStatus": "active",
+        "cancelAtPeriodEnd": false,
+        "appAccessDetachedFromStripe": false
+      }
+    },
+    {
+      "id": "a32b0a27-98de-48da-806e-3dcccb237034",
+      "userId": "f1dbaadf-c77b-4325-be4d-2355ebcdfffc",
+      "email": "premium.labs@gmail.com",
+      "role": "USER",
+      "before": {
+        "plan": "MONTHLY",
+        "status": "ACTIVE",
+        "planCode": "MEMBER_PREMIUM_MONTHLY",
+        "productFamily": "MEMBER",
+        "amount": 3999,
+        "billingCycle": "Monthly",
+        "startDate": "2026-12-09T12:10:30.000Z",
+        "renewalDate": "2027-01-09T12:10:30.000Z",
+        "nextPayment": "2027-01-09T12:10:30.000Z",
+        "paymentMethod": "Stripe",
+        "trialDaysLeft": 0,
+        "trialDaysTotal": 90,
+        "stripeCustomerId": "cus_VmIHnQupKzFunP",
+        "stripeSubscriptionId": "sub_1UkjhcCZ2kLTrYVYxtonl15C",
+        "stripePriceId": "price_1UjtEiCZ2kLTrYVYjWWIk4ro",
+        "stripeCheckoutSessionId": "cs_test_b0dybAIyBVADbXfQpSG1pXdg03E919QbJMRXVN8lRAns0Z4Qscy0QzzNWD",
+        "checkoutSessionExpiresAt": null,
+        "stripeStatus": "active",
+        "cancelAtPeriodEnd": false,
+        "appAccessDetachedFromStripe": false
+      }
+    },
+    {
+      "id": "dcf83802-422a-4789-8b91-bed714f0c8e3",
+      "userId": "792c8e2a-2fcf-4e7a-bea4-621faf1b8513",
+      "email": "user.lab@gmail.com",
+      "role": "USER",
+      "before": {
+        "plan": "YEARLY",
+        "status": "ACTIVE",
+        "planCode": "MEMBER_YEARLY",
+        "productFamily": "MEMBER",
+        "amount": 23988,
+        "billingCycle": "Yearly",
+        "startDate": "2026-12-09T11:38:06.000Z",
+        "renewalDate": "2027-12-09T11:38:06.000Z",
+        "nextPayment": "2027-12-09T11:38:06.000Z",
+        "paymentMethod": "Stripe",
+        "trialDaysLeft": 0,
+        "trialDaysTotal": 90,
+        "stripeCustomerId": "cus_VgYGGpysC0GT4T",
+        "stripeSubscriptionId": "sub_1UkjCGCZ2kLTrYVYDF7EgwXZ",
+        "stripePriceId": "price_1UjtEhCZ2kLTrYVYRmo0yfIx",
+        "stripeCheckoutSessionId": "cs_test_b0XGxQ7ISqylxIUbut1jjcd46MRvopBWpRugoop06dKvVqjvUGcV57u0QT",
+        "checkoutSessionExpiresAt": null,
+        "stripeStatus": "active",
+        "cancelAtPeriodEnd": false,
+        "appAccessDetachedFromStripe": false
+      }
+    },
+    {
+      "id": "7df84ae2-7e8e-4ba4-811b-eff34597a6ea",
+      "userId": "fae6ea95-28a1-4d21-9fdd-9da9f3ef1d9a",
+      "email": "standerd.lab@gmail.com",
+      "role": "USER",
+      "before": {
+        "plan": "MONTHLY",
+        "status": "ACTIVE",
+        "planCode": "MEMBER_STANDARD_MONTHLY",
+        "productFamily": "MEMBER",
+        "amount": 2999,
+        "billingCycle": "Monthly",
+        "startDate": "2026-12-09T11:57:01.000Z",
+        "renewalDate": "2027-01-09T11:57:01.000Z",
+        "nextPayment": "2027-01-09T11:57:01.000Z",
+        "paymentMethod": "Stripe",
+        "trialDaysLeft": 0,
+        "trialDaysTotal": 90,
+        "stripeCustomerId": "cus_VmI41Hpt110KyG",
+        "stripeSubscriptionId": "sub_1UkjUZCZ2kLTrYVYRwp6RzNm",
+        "stripePriceId": "price_1UjtEhCZ2kLTrYVYkSzyzY9y",
+        "stripeCheckoutSessionId": "cs_test_b0U6c9Vaq6VLf9DTezBtZ1h6sp5TW2kxvEqxvOBtY1TfGoU28Ya1wkEmte",
+        "checkoutSessionExpiresAt": null,
+        "stripeStatus": "active",
+        "cancelAtPeriodEnd": false,
+        "appAccessDetachedFromStripe": false
+      }
+    }
+  ],
+  "paymentsBefore": [
+    {
+      "id": "d3c684ea-26e7-43fa-8085-bcab1665be9e",
+      "userId": "792c8e2a-2fcf-4e7a-bea4-621faf1b8513",
+      "amount": 1999,
+      "status": "PAID",
+      "stripeInvoiceId": "in_1UVtAHCZ2kLTrYVYzmEJX5QC",
+      "stripeCustomerId": "cus_VWx31etdplKxrX"
+    },
+    {
+      "id": "beec13fa-d57e-41f5-88b0-2cc66017aa34",
+      "userId": "e1339a78-4171-4003-bca2-98ec3e4cbc3c",
+      "amount": 1999,
+      "status": "PAID",
+      "stripeInvoiceId": "in_1Ujbo9CZ2kLTrYVYwUCPiAUq",
+      "stripeCustomerId": "cus_Vl84l55lya9Yb7"
+    },
+    {
+      "id": "800c7cca-e1a0-46ab-8366-273f5f8f8c23",
+      "userId": "e1339a78-4171-4003-bca2-98ec3e4cbc3c",
+      "amount": 1999,
+      "status": "PAID",
+      "stripeInvoiceId": "in_1Ujbo5CZ2kLTrYVY6kWvtvwO",
+      "stripeCustomerId": "cus_Vl84l55lya9Yb7"
+    },
+    {
+      "id": "158b0dbf-27d2-4df3-9484-2767adabe3b3",
+      "userId": "70fb7a5a-09ae-435f-b332-45c88e2ab41f",
+      "amount": 1999,
+      "status": "PAID",
+      "stripeInvoiceId": "in_1UjbnsCZ2kLTrYVYgOHqOSJE",
+      "stripeCustomerId": "cus_Vl83XeY1SISXUf"
+    },
+    {
+      "id": "b8a4afe6-e53c-4c45-bc82-c3121f7a97bc",
+      "userId": "9d537790-0d49-405e-a760-82d5bb749ddb",
+      "amount": 1999,
+      "status": "PAID",
+      "stripeInvoiceId": "in_1UjxgwCZ2kLTrYVYIlO5ddVu",
+      "stripeCustomerId": "cus_VgYuR6chtfTKzK"
+    },
+    {
+      "id": "f8eb035a-3a42-4d13-a58f-c0e57c4c35f0",
+      "userId": "70fb7a5a-09ae-435f-b332-45c88e2ab41f",
+      "amount": 1999,
+      "status": "PAID",
+      "stripeInvoiceId": "in_1UjbnVCZ2kLTrYVYhXImxK2s",
+      "stripeCustomerId": "cus_Vl83XeY1SISXUf"
+    },
+    {
+      "id": "0cb3dc08-2a55-485a-abb0-b3aa8e269393",
+      "userId": "792c8e2a-2fcf-4e7a-bea4-621faf1b8513",
+      "amount": 23988,
+      "status": "PAID",
+      "stripeInvoiceId": "in_1UkjCECZ2kLTrYVYLa6mQAPJ",
+      "stripeCustomerId": "cus_VgYGGpysC0GT4T"
+    },
+    {
+      "id": "e318fd75-d53e-4680-8556-4f99bb063e39",
+      "userId": "fae6ea95-28a1-4d21-9fdd-9da9f3ef1d9a",
+      "amount": 2999,
+      "status": "PAID",
+      "stripeInvoiceId": "in_1UkjUXCZ2kLTrYVYFUaNNjGc",
+      "stripeCustomerId": "cus_VmI41Hpt110KyG"
+    },
+    {
+      "id": "cd26cafa-09fd-423b-8951-bca9726f0a23",
+      "userId": "f1dbaadf-c77b-4325-be4d-2355ebcdfffc",
+      "amount": 3999,
+      "status": "PAID",
+      "stripeInvoiceId": "in_1UkjhaCZ2kLTrYVYn9RYHnvY",
+      "stripeCustomerId": "cus_VmIHnQupKzFunP"
+    }
+  ]
+}

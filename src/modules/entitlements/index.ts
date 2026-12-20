@@ -5,3 +5,9 @@ export { USAGE_METRICS, USAGE_METRIC_CATALOG, type UsageMetricKey } from "./usag
 export { decideUsage, describeUsage } from "./usageService";
 export { describeEntitlements, decideFeature } from "./entitlementService";
 export { entitlementGrantsService } from "./entitlementGrants.service";
+export {
+  COMMUNITY_FEATURE_KEYS,
+  isCommunityFeature,
+  evaluateFeatureAccess,
+  summarizeEntitlements,
+} from "./entitlementPolicy";

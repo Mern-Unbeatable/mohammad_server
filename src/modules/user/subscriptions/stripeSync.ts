@@ -271,6 +271,33 @@ export async function applyStripeSubscription(
       ? metadataFamily
       : local.productFamily);
 
+  // App access was intentionally detached from Stripe (e.g. migrated to Basic Free
+  // while billing remains active). Keep Stripe ids/status mirrored for ops and
+  // payment history, but never restore paid plan/status/trial fields.
+  if (local.appAccessDetachedFromStripe) {
+    const mirrored = await prisma.subscription.updateMany({
+      where: { id: local.id, stripeSubscriptionId: local.stripeSubscriptionId },
+      data: {
+        stripeCustomerId: customerId ?? local.stripeCustomerId,
+        stripeSubscriptionId: stripeSub.id,
+        stripePriceId: item?.price?.id ?? local.stripePriceId,
+        stripeStatus: stripeSub.status,
+        cancelAtPeriodEnd: isCancellationScheduled(stripeSub),
+        renewalDate: state.accessEndsAt ?? local.renewalDate,
+        nextPayment: state.nextPayment,
+      },
+    });
+    if (mirrored.count === 0) {
+      if (attempt < 2) return applyStripeSubscription(stripeSub, options, attempt + 1);
+      throw new Error(`Subscription link for ${stripeSub.id} kept changing; retry the event`);
+    }
+    logger.info(
+      { userId: local.userId, stripeSubscriptionId: stripeSub.id },
+      "Stripe billing mirrored; app access remains detached from Stripe",
+    );
+    return prisma.subscription.findUnique({ where: { id: local.id } });
+  }
+
   const written = await prisma.subscription.updateMany({
     where: { id: local.id, stripeSubscriptionId: local.stripeSubscriptionId },
     data: {

@@ -13,10 +13,28 @@ import {
   type PlanTier,
 } from "@/modules/user/subscriptions/planCatalogue";
 import {
+  FEATURES,
   FEATURE_KEYS,
   featureDefinition,
   type FeatureKey,
 } from "./featureCatalog";
+
+/**
+ * Features every authenticated member keeps when trial/paid access is inactive
+ * (expired, past due, cancelled after period end, or missing subscription).
+ * Paid modules stay outside this set and continue to require a live plan.
+ */
+export const COMMUNITY_FEATURE_KEYS = [
+  FEATURES.FEED_READ,
+  FEATURES.FEED_PARTICIPATE,
+  FEATURES.CONTACTS_MANAGE,
+  FEATURES.MESSAGING_USE,
+] as const satisfies readonly FeatureKey[];
+
+const COMMUNITY_FEATURE_SET = new Set<string>(COMMUNITY_FEATURE_KEYS);
+
+export const isCommunityFeature = (feature: FeatureKey) =>
+  COMMUNITY_FEATURE_SET.has(feature);
 
 export type GrantSnapshot = {
   kind: EntitlementGrantKind;
@@ -58,7 +76,8 @@ export type AccessSource =
   | "PROFESSIONAL_GRANT"
   | "SUPPLIER_ROLE"
   | "SUPPLIER_PLAN"
-  | "SUPPLIER_GRANDFATHERED";
+  | "SUPPLIER_GRANDFATHERED"
+  | "COMMUNITY_BASE";
 
 export type DenialCode =
   | "SUBSCRIPTION_REQUIRED"
@@ -168,6 +187,12 @@ export function evaluateFeatureAccess(
     config.professionalFreeFeatures.includes(feature)
   ) {
     return allow("PROFESSIONAL_GRANT");
+  }
+
+  // Community wall, contacts and messaging stay available without a live plan.
+  // Do not widen this set to marketplace, recruitment, surplus, search or general.publish.
+  if (subject.role === Role.USER && isCommunityFeature(feature)) {
+    return allow("COMMUNITY_BASE");
   }
 
   return deny(upgradeNeeded ? "PLAN_UPGRADE_REQUIRED" : "SUBSCRIPTION_REQUIRED");
