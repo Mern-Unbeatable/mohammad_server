@@ -104,4 +104,11 @@ router.delete(
   feedController.undoRepost,
 );
 
+router.post(
+  "/:id/share",
+  participate,
+  validate({ params: postIdParamSchema }),
+  feedController.recordShare,
+);
+
 export const feedRoutes = router;

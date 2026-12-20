@@ -61,6 +61,7 @@ const postRow = (overrides: Record<string, unknown> = {}) => ({
   author: { id: "author", profile: null },
   comments: [],
   sharedPost: null as unknown,
+  shareCount: 0,
   _count: { reactions: 0, comments: 0, reposts: 0 },
   ...overrides,
 });
@@ -132,6 +133,14 @@ beforeEach(() => {
       where?.sharedPostId ? r.sharedPostId === where.sharedPostId : true,
     ).length,
   );
+  prismaMock.feedPost.update.mockImplementation(async ({ where, data }) => {
+    const row = rows.find((r) => r.id === where.id);
+    if (!row) throw new Error("not found");
+    if (data.shareCount?.increment) {
+      row.shareCount = (row.shareCount ?? 0) + data.shareCount.increment;
+    }
+    return { shareCount: row.shareCount ?? 0 };
+  });
   prismaMock.feedPost.deleteMany.mockImplementation(async ({ where }) => {
     const before = rows.length;
     rows = rows.filter((r) => !(r.id === where.id && r.authorId === where.authorId));
@@ -390,5 +399,14 @@ describe("repost routes", () => {
     const removed = await call("DELETE", `/${ORIGINAL_ID}/repost`);
     expect(removed.status).toBe(200);
     expect((await removed.json()).data).toMatchObject({ reposted: false, shares: 0 });
+  });
+
+  it("increments the share count for a copy or message share", async () => {
+    const response = await call("POST", `/${ORIGINAL_ID}/share`);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toMatchObject({
+      postId: ORIGINAL_ID,
+      shares: 1,
+    });
   });
 });

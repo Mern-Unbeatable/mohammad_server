@@ -233,7 +233,7 @@ const serializePost = (
   stats: {
     reactions: post._count.reactions,
     comments: post._count.comments,
-    shares: post._count.reposts,
+    shares: (post._count.reposts ?? 0) + (post.shareCount ?? 0),
   },
   recentReactors: (post.reactions ?? []).map(({ user }) => ({
     id: user.id,
@@ -301,6 +301,17 @@ const isRepostedByMe = (repostedByMe: Set<string>, post: RepostRef) => {
 
 const countReposts = (originalId: string) =>
   prisma.feedPost.count({ where: { sharedPostId: originalId } });
+
+const countShares = async (originalId: string) => {
+  const [reposts, post] = await Promise.all([
+    countReposts(originalId),
+    prisma.feedPost.findUnique({
+      where: { id: originalId },
+      select: { shareCount: true },
+    }),
+  ]);
+  return reposts + (post?.shareCount ?? 0);
+};
 
 export const feedService = {
   async list(
@@ -508,7 +519,7 @@ export const feedService = {
 
     const [post, shares] = await Promise.all([
       feedService.getById(existing.id, userId),
-      countReposts(original.id),
+      countShares(original.id),
     ]);
     return {
       created,
@@ -516,6 +527,34 @@ export const feedService = {
       originalPostId: original.id,
       shares,
       post,
+    };
+  },
+
+  /**
+   * Record a copy-link or message share. Reposts already count through
+   * `repost`; this covers the other Share actions so the card total moves.
+   */
+  async recordShare(postId: string) {
+    const target = await prisma.feedPost.findUnique({
+      where: { id: postId },
+      select: { id: true, isRepost: true, sharedPostId: true },
+    });
+    if (!target) throw new NotFoundError("Post not found");
+
+    const originalId = getOriginalId(target);
+    if (!originalId) {
+      throw new NotFoundError("The original post is no longer available");
+    }
+
+    const updated = await prisma.feedPost.update({
+      where: { id: originalId },
+      data: { shareCount: { increment: 1 } },
+      select: { shareCount: true },
+    });
+
+    return {
+      postId: originalId,
+      shares: (await countReposts(originalId)) + updated.shareCount,
     };
   },
 
@@ -548,7 +587,7 @@ export const feedService = {
       reposted: false,
       originalPostId: originalId,
       repostId: existing?.id ?? null,
-      shares: await countReposts(originalId),
+      shares: await countShares(originalId),
     };
   },
 

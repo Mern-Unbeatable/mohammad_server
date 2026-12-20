@@ -544,6 +544,8 @@ model FeedPost {
   isRepost     Boolean      @default(false)
   sharedPostId String?
   sharedPost   FeedPost?    @relation("FeedReposts", fields: [sharedPostId], references: [id], onDelete: SetNull)
+  /// Copy-link and message shares. Reposts are counted from `reposts`.
+  shareCount   Int          @default(0)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 

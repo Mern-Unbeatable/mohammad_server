@@ -100,6 +100,11 @@ export const feedController = {
     sendSuccess(res, { data });
   }),
 
+  recordShare: asyncHandler(async (req: Request, res: Response) => {
+    const data = await feedService.recordShare(req.params.id);
+    sendSuccess(res, { data });
+  }),
+
   listReactions: asyncHandler(async (req: Request, res: Response) => {
     const result = await feedService.listReactions(req.params.id, req.query as never);
     sendSuccess(res, {
