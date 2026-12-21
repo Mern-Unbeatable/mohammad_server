@@ -26,6 +26,12 @@ router.get(
   validate({ query: generalListQuerySchema }),
   generalController.list,
 );
+// Unclamped public catalog for sitemap and pre-render. Guest browsing stays on GET /.
+router.get(
+  "/catalog",
+  validate({ query: generalListQuerySchema }),
+  generalController.list,
+);
 router.get(
   "/:id",
   optionalAuthenticate,
