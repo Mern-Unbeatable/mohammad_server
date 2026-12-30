@@ -102,12 +102,12 @@ describe("processPasswordResetRequest", () => {
     expect(data.expiresAt.getTime()).toBeGreaterThan(Date.now());
 
     const mail = sendMail.mock.calls[0][0];
-    const rawToken = /token=([a-f0-9]+)/.exec(mail.text)?.[1];
+    const rawToken = /\/auth\/reset-password\/([a-f0-9]+)/.exec(mail.text)?.[1];
     expect(rawToken).toHaveLength(64);
     expect(rawToken).not.toBe(data.tokenHash);
     expect(hashToken(rawToken!)).toBe(data.tokenHash);
     expect(mail.to).toBe(activeUser.email);
-    expect(mail.text).toContain("http://localhost:5173/reset-password?token=");
+    expect(mail.text).toContain("http://localhost:5173/auth/reset-password/");
   });
 
   it("removes the undelivered token when the email fails", async () => {
@@ -191,16 +191,16 @@ describe("resetPassword", () => {
 describe("buildPasswordResetEmail", () => {
   const email = buildPasswordResetEmail({
     to: "jane@example.com",
-    resetUrl: "https://app.example.com/reset-password?token=abc",
+    resetUrl: "https://app.example.com/auth/reset-password/abc",
     ttlMinutes: 30,
     firstName: "<b>Jane</b>",
   });
 
   it("includes the link and expiry in text and HTML", () => {
     expect(email.subject).toBe("Reset your Lab Unity password");
-    expect(email.text).toContain("https://app.example.com/reset-password?token=abc");
+    expect(email.text).toContain("https://app.example.com/auth/reset-password/abc");
     expect(email.text).toContain("30 minutes");
-    expect(email.html).toContain('href="https://app.example.com/reset-password?token=abc"');
+    expect(email.html).toContain('href="https://app.example.com/auth/reset-password/abc"');
     expect(email.html).toContain("30 minutes");
   });
 
