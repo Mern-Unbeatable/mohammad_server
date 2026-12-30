@@ -305,7 +305,7 @@ export const authService = {
     const token = crypto.randomBytes(32).toString("hex");
     const tokenHash = hashToken(token);
     // Path form avoids email-client redirects mangling `?token=` query strings.
-    const resetUrl = `${env.frontendUrl}/reset-password/${token}`;
+    const resetUrl = `${env.frontendUrl}/auth/reset-password/${token}`;
 
     await prisma.$transaction([
       prisma.passwordResetToken.deleteMany({ where: { userId: user.id } }),
