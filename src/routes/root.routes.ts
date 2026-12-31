@@ -27,7 +27,7 @@ rootRoutes.get("/", (_req, res) => {
           website: "https://labunity.be/",
           linkedin: "https://www.linkedin.com/company/labunity",
           support: "https://labunity.be/contact",
-          address: "Chaussée de Bruxelles 176, 6040 Charleroi, Belgium",
+          address: "6040 Charleroi",
           company: "Lab Unity",
           companyVat: "BE 1021.030.215",
         },
