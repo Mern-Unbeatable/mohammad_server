@@ -133,7 +133,7 @@ export const authService = {
             company: input.company,
             country: input.country,
             location: composeLocation(input.city, input.country) || null,
-            phone: input.phone,
+            phone: input.phone || null,
             about: input.professionalInfo,
             initials: buildInitials(input.firstName, input.lastName),
           },

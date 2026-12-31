@@ -32,7 +32,7 @@ export const registerSchema = z
     company: z.string().trim().max(160).optional(),
     country: z.string().trim().max(80).optional(),
     city: z.string().trim().max(80).optional(),
-    phone: z.string().trim().max(40).optional(),
+    phone: z.string().trim().max(40).nullish(),
     professionalInfo: z
       .string()
       .trim()
